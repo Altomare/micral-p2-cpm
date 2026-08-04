@@ -5,6 +5,8 @@
 
 BOOT_STACK: equ 00080h
 
+CCP:		equ 0d000h
+
 	; --- I/O Ports ---
 PORT_VIDEO_ROW:     equ	000h            ; SAA5120 row address
 PORT_VIDEO_CHAR:    equ	001h            ; SAA5120 character data (bit 6 = write strobe)
@@ -24,6 +26,11 @@ PORT_UART_MODE:     equ	052h            ; 2661 UART mode
 PORT_UART_CMD:      equ	053h            ; 2661 UART command
 PORT_LUCY_REG:      equ	060h            ; SAA5070 LUCY register select
 PORT_LUCY_DATA:     equ	070h            ; SAA5070 LUCY register data
+
+	; --- 2661 UART Configuration ---
+UART_MODE1_VAL:     equ	04eh            ; Mode register 1: 8N1
+UART_MODE2_VAL:     equ	03eh            ; Mode register 2: 16x clock
+UART_CMD_VAL:       equ	027h            ; Command: TX/RX enable, RTS, DTR, normal operation
 
 	; --- FD1797 Commands ---
 FDC_CMD_RESTOREFAST: equ 00ch            ; Restore to track 0, no verify, fast step, no update
@@ -70,7 +77,7 @@ RAM_F6D4:	equ 0f6d4h
 RAM_F6D5:	equ 0f6d5h
 RAM_F6DA:	equ 0f6dah
 RAM_F8DA:	equ 0f8dah
-RAM_FADF:	equ 0fadfh
+RAM_FADF:	equ 0fadfh ; Something to do with Floppy DMA?
 RAM_FAE1:	equ 0fae1h
 BIOS_STACK:	equ 0fbe3h
 RAM_FBE9:	equ 0fbe9h
@@ -79,10 +86,10 @@ RAM_FFFE:	equ 0fffeh ; Set to zero in boot, then nothing is done with it
 RAM_FFFF:	equ 0ffffh ; Bits are used as flags
 
 BOOT:
-	jp init
+	jp _init
 	db 226
 	db 01
-init:
+_init:
 	di
 	ld sp,BOOT_STACK	; Stack at 0x80 until we reach warm boot
 	ld hl,RAM_FFFB
@@ -150,9 +157,11 @@ _clear_screen: ; Not sure since I don't have the SAA5120 datasheet
 	ld (00038h),a
 	ei
 
-	; Write 0x8100 at address 0x0003
-	ld a,(le66fh)
+	; I/O byte default value = 0x81
+	ld a,(IOBYTE)
 	ld (00003h),a
+
+	; Default user = 0
 	xor a
 	ld (00004h),a
 
@@ -202,12 +211,15 @@ le4cdh:
 	ld hl,MICRAL_STR
 	call PRINT
 
-	ld a,04eh
+	; Configure UART
+	; 8N1, 16x clock divider, ~DTR output low, ~RTS output low, RX/TX enable
+	ld a,UART_MODE1_VAL
 	out (PORT_UART_MODE),a
-	ld a,03eh
+	ld a,UART_MODE2_VAL
 	out (PORT_UART_MODE),a
-	ld a,027h
+	ld a,UART_CMD_VAL
 	out (PORT_UART_CMD),a
+
 	ld a,000h
 	ld (RAM_F6CB),a		;e4f3	32 cb f6 	2 . .
 	ld (RAM_F6C5),a		;e4f6	32 c5 f6 	2 . .
@@ -394,7 +406,7 @@ LISTST:
 	ld l,0e9h		;e66b	2e e9 	. .
 	ld c,d			;e66d	4a 	J
 	rst 20h			;e66e	e7 	.
-le66fh: ;RAM section?
+IOBYTE: ;RAM section?
 	add a,c			;e66f	81 	.
 	nop			; RAM_E670
 	ld bc,0ffffh		;e671	01 ff ff 	. . .
@@ -418,7 +430,8 @@ WBOOT:
 	call nz,sub_ea79h		;e68a	c4 79 ea 	. y .
 	ld a,000h		;e68d	3e 00 	> .
 	ld (RAM_F6C5),a		;e68f	32 c5 f6 	2 . .
-	ld hl,0d000h		;e692	21 00 d0 	! . .
+	; Probably reads CCP + BDOS to RAM at 0xD000
+	ld hl,CCP		;CCP adress
 	ld (RAM_FAE1),hl		;e695	22 e1 fa 	" . .
 	ld a,008h		;e698	3e 08 	> .
 	ld (RAM_F6C8),a		;e69a	32 c8 f6 	2 . .
@@ -464,10 +477,10 @@ le6b7h:
 	ld hl,0d806h		;e6f3	21 06 d8 	! . .
 	ld (00006h),hl		;e6f6	22 06 00 	" . .
 
-	ld a,(00004h)		;e6f9	3a 04 00 	: . .
-	ld c,a			;e6fc	4f 	O
-	; Jump to CCP I assume? Shouldn't this be 0xDC00?
-	jp 0d000h
+	; User code in high 4 bits of 0x0004
+	ld a,(00004h)
+	ld c,a
+	jp CCP
 
 le700h:
 	ld hl,RAM_F8DA		;e700	21 da f8 	! . .
@@ -486,9 +499,9 @@ le715h:
 	inc hl			;e717	23 	#
 	ld a,(de)			;e718	1a 	.
 	djnz le715h		;e719	10 fa 	. .
-	ld hl,0d000h		;e71b	21 00 d0 	! . .
+	ld hl,CCP		;e71b	21 00 d0 	! . .
 	ld (0e6feh),hl		;e71e	22 fe e6 	" . .
-	jp 0d000h		;e721	c3 00 d0 	. . .
+	jp CCP		;e721	c3 00 d0 	. . .
 le724h:
 	dec b			;e724	05 	.
 	db "AUTO"
@@ -881,6 +894,7 @@ le997h:
 	set 3,(hl)		;e997	cb de 	. .
 	res 2,(hl)		;e999	cb 96 	. .
 	ret			;e99b	c9 	.
+
 sub_e99ch:
 	xor a			;e99c	af 	.
 	ld (RAM_F6CC),a		;e99d	32 cc f6 	2 . .
@@ -895,7 +909,7 @@ le9a3h:
 	ld hl,0ed39h		;e9b2	21 39 ed 	! 9 .
 	ld a,0a2h		;e9b5	3e a2 	> .
 	ld (hl),a			;e9b7	77 	w
-	call le9dch		;e9b8	cd dc e9 	. . .
+	call sub_le9dch		;e9b8	cd dc e9 	. . .
 	cp 0ffh		;e9bb	fe ff 	. .
 	jp z,lec52h		;e9bd	ca 52 ec 	. R .
 	ld a,00ah		;e9c0	3e 0a 	> .
@@ -910,7 +924,8 @@ le9ceh:
 	ld a,000h		;e9d6	3e 00 	> .
 	ld (RAM_F6D2),a		;e9d8	32 d2 f6 	2 . .
 	ret			;e9db	c9 	.
-le9dch:
+
+sub_le9dch:
 	call sub_ec3fh		;e9dc	cd 3f ec 	. ? .
 	ld a,(led29h)		;e9df	3a 29 ed 	: ) .
 	ld c,a			;e9e2	4f 	O
@@ -986,6 +1001,7 @@ lea68h:
 	ret z			;ea73	c8 	.
 	ld a,004h		;ea74	3e 04 	> .
 	jp lec4ch		;ea76	c3 4c ec 	. L .
+
 sub_ea79h:
 	ld a,(led2ch)		;ea79	3a 2c ed 	: , .
 lea7ch:
@@ -998,7 +1014,7 @@ lea7ch:
 	ld hl,0ed39h		;ea8b	21 39 ed 	! 9 .
 	ld a,0a3h		;ea8e	3e a3 	> .
 	ld (hl),a			;ea90	77 	w
-	call le9dch		;ea91	cd dc e9 	. . .
+	call sub_le9dch		;ea91	cd dc e9 	. . .
 	cp 0ffh		;ea94	fe ff 	. .
 	jp z,lec52h		;ea96	ca 52 ec 	. R .
 	ld a,(led2bh)		;ea99	3a 2b ed 	: + .
