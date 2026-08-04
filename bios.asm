@@ -3,13 +3,27 @@
 
 	org	0e41eh
 
-STACK_BASE: equ 00080h
+BOOT_STACK: equ 00080h
 
 	; --- I/O Ports ---
+PORT_VIDEO_ROW:     equ	000h            ; SAA5120 row address
+PORT_VIDEO_CHAR:    equ	001h            ; SAA5120 character data (bit 6 = write strobe)
+PORT_VIDEO_ATTR:    equ	002h            ; SAA5120 attribute data
+PORT_SCROLL:        equ	003h            ; SAA5120 scroll register
+PORT_SCROLL_ALT:    equ	004h            ; SAA5120 scroll register (alternate)
+PORT_TIMER:         equ	007h            ; CTC timer reload
 PORT_FDC_CMD:       equ	010h            ; FD1797 command (W) / status (R)
 PORT_FDC_TRACK:     equ	011h            ; FD1797 track register
 PORT_FDC_SECTOR:    equ	012h            ; FD1797 sector register
 PORT_FDC_DATA:      equ	013h            ; FD1797 data register
+PORT_SYS_CTRL:      equ	020h            ; System control (LED/drive/bank)
+PORT_KBD_DATA:      equ	030h            ; KR3600 keyboard data (7-bit)
+PORT_UART_DATA:     equ	050h            ; 2661 UART data
+PORT_UART_STATUS:   equ	051h            ; 2661 UART status
+PORT_UART_MODE:     equ	052h            ; 2661 UART mode
+PORT_UART_CMD:      equ	053h            ; 2661 UART command
+PORT_LUCY_REG:      equ	060h            ; SAA5070 LUCY register select
+PORT_LUCY_DATA:     equ	070h            ; SAA5070 LUCY register data
 
 	; --- FD1797 Commands ---
 FDC_CMD_RESTOREFAST: equ 00ch            ; Restore to track 0, no verify, fast step, no update
@@ -37,81 +51,92 @@ SECTOR:		equ 0faddh
 DPB0:		equ 0f54ah
 DPB1:		equ 0f55eh
 DRIVENB:	equ 0fadah
-RAM_lf6c5h:	equ 0f6c5h
-RAM_lf6c6h:	equ 0f6c6h
-RAM_lf6c8h:	equ 0f6c8h
-RAM_lf6c9h:	equ 0f6c9h
-RAM_lf6cah:	equ 0f6cah
-RAM_lf6cbh:	equ 0f6cbh
-RAM_lf6cch:	equ 0f6cch
-RAM_lf6cdh:	equ 0f6cdh
-RAM_lf6ceh:	equ 0f6ceh
-RAM_lf6d0h:	equ 0f6d0h
-RAM_lf6d2h:	equ 0f6d2h
-RAM_lf6d3h:	equ 0f6d3h
-RAM_lf6d4h:	equ 0f6d4h
-RAM_lf6d5h:	equ 0f6d5h
-RAM_lf6dah:	equ 0f6dah
-RAM_lf8dah:	equ 0f8dah
-RAM_lfadfh:	equ 0fadfh
-RAM_lfae1h:	equ 0fae1h
-RAM_lfbe3h:	equ 0fbe3h
-RAM_lfbe9h:	equ 0fbe9h
-RAM_lf547h:	equ 0f547h
-RAM_lf55bh:	equ 0f55bh
-RAM_lfffbh:	equ 0fffbh
-RAM_lfffeh:	equ 0fffeh
-
+RAM_E670:	equ 0e670h
+RAM_F547:	equ 0f547h
+RAM_F55B:	equ 0f55bh
+RAM_F6C5:	equ 0f6c5h
+RAM_F6C6:	equ 0f6c6h
+RAM_F6C8:	equ 0f6c8h
+RAM_F6C9:	equ 0f6c9h
+RAM_F6CA:	equ 0f6cah
+RAM_F6CB:	equ 0f6cbh
+RAM_F6CC:	equ 0f6cch
+RAM_F6CD:	equ 0f6cdh
+RAM_F6CE:	equ 0f6ceh
+RAM_F6D0:	equ 0f6d0h
+RAM_F6D2:	equ 0f6d2h
+RAM_F6D3:	equ 0f6d3h
+RAM_F6D4:	equ 0f6d4h
+RAM_F6D5:	equ 0f6d5h
+RAM_F6DA:	equ 0f6dah
+RAM_F8DA:	equ 0f8dah
+RAM_FADF:	equ 0fadfh
+RAM_FAE1:	equ 0fae1h
+BIOS_STACK:	equ 0fbe3h
+RAM_FBE9:	equ 0fbe9h
+RAM_FFFB:	equ 0fffbh
+RAM_FFFE:	equ 0fffeh ; Set to zero in boot, then nothing is done with it
+RAM_FFFF:	equ 0ffffh ; Bits are used as flags
 
 BOOT:
-	jp _init
-	db 226, 01
-_init:
+	jp init
+	db 226
+	db 01
+init:
 	di
-	ld sp,STACK_BASE
-	ld hl,RAM_lfffbh
+	ld sp,BOOT_STACK	; Stack at 0x80 until we reach warm boot
+	ld hl,RAM_FFFB
 	ld (hl),000h
-	ld hl,RAM_lfffeh
+	ld hl,RAM_FFFE
 	ld (hl),000h
-	inc hl			;e431	23 	#
-	bit 3,(hl)		;e432	cb 5e 	. ^
-	jr z,le43dh		;e434	28 07 	( .
+
+	inc hl
+	bit 3,(hl)
+	jr z,le43dh		; Check bit 3 of 0xFFFF, if zero skip
 	ld de,00001h		;e436	11 01 00 	. . .
-	ld (le670h),de		;e439	ed 53 70 e6 	. S p .
+	ld (RAM_E670),de	;e439	ed 53 70 e6 	. S p .
 le43dh:
-	ld (hl),050h		;e43d	36 50 	6 P
-	ld a,019h		;e43f	3e 19 	> .
-	ld (le97ch),a		;e441	32 7c e9 	2 | .
-	xor a			;e444	af 	.
-	ld (le97dh),a		;e445	32 7d e9 	2 } .
-	ld a,(le981h)		;e448	3a 81 e9 	: . .
-	ld (le97fh),a		;e44b	32 7f e9 	2  .
-	ld a,02eh		;e44e	3e 2e 	> .
-	ld (le97eh),a		;e450	32 7e e9 	2 ~ .
-	call sub_e532h		;e453	cd 32 e5 	. 2 .
-	ld a,080h		;e456	3e 80 	> .
-	ld (le97dh),a		;e458	32 7d e9 	2 } .
-	call sub_e532h		;e45b	cd 32 e5 	. 2 .
-	xor a			;e45e	af 	.
-le45fh:
-	ld (le97ch),a		;e45f	32 7c e9 	2 | .
-	xor a			;e462	af 	.
-	ld (le97dh),a		;e463	32 7d e9 	2 } .
-	ld a,020h		;e466	3e 20 	>
-	ld (le97eh),a		;e468	32 7e e9 	2 ~ .
-	ld a,00eh		;e46b	3e 0e 	> .
-	ld (le97fh),a		;e46d	32 7f e9 	2  .
-	call sub_e514h		;e470	cd 14 e5 	. . .
-	ld a,(le97ch)		;e473	3a 7c e9 	: | .
-	inc a			;e476	3c 	<
-	cp 019h			;e477	fe 19 	. .
-	jr nz,le45fh		;e479	20 e4 	  .
-	xor a			;e47b	af 	.
-	ld (le97ch),a		;e47c	32 7c e9 	2 | .
-	ld (le97dh),a		;e47f	32 7d e9 	2 } .
-	ld (le980h),a		;e482	32 80 e9 	2 . .
-	out (003h),a		;e485	d3 03 	. .
-	call sub_e508h		;e487	cd 08 e5 	. . .
+	ld (hl),050h		;0xFFFF <- bit 5 and 6
+
+	; Row 25, column 0, print 0x01?
+	; Attr=0x2E=46, maybe for initializing or clearing screen.
+	ld a,019h
+	ld (CURSOR_ROW),a
+	xor a
+	ld (CURSOR_COL),a
+	ld a,(le981h)
+	ld (CURSOR_CHAR),a
+	ld a,02eh
+	ld (CURSOR_ATTR),a
+	call WRITE_VRAM
+
+	; Probably same here
+	ld a,080h
+	ld (CURSOR_COL),a
+	call WRITE_VRAM
+
+	xor a
+_clear_screen: ; Not sure since I don't have the SAA5120 datasheet
+	ld (CURSOR_ROW),a	; Row = 0
+	xor a
+	ld (CURSOR_COL),a	; Col = 0
+	ld a,020h
+	ld (CURSOR_ATTR),a	; Attr = 0x20
+	ld a,00eh
+	ld (CURSOR_CHAR),a	; Char = 0xE (Shift out??)
+	; Fill row?
+	call sub_e514h
+	ld a,(CURSOR_ROW)
+	inc a
+	cp 019h
+	jr nz,_clear_screen		; Do that for ROW from zero to 25
+
+	xor a
+	ld (CURSOR_ROW),a	; Row = 0
+	ld (CURSOR_COL),a	; Col = 0
+	ld (le980h),a		; Something to do with scroll
+	out (PORT_SCROLL),a
+	call sub_e508h
 
 	; Interrupt mode 1, all handlers immediately return (RET = C9)
 	im 1
@@ -125,24 +150,31 @@ le45fh:
 	ld (00038h),a
 	ei
 
-	ld a,(le66fh)		;e4a4	3a 6f e6 	: o .
-	ld (00003h),a		;e4a7	32 03 00 	2 . .
-	xor a			;e4aa	af 	.
-	ld (00004h),a		;e4ab	32 04 00 	2 . .
+	; Write 0x8100 at address 0x0003
+	ld a,(le66fh)
+	ld (00003h),a
+	xor a
+	ld (00004h),a
+
+	; Print "CP/M vers 2.24 Portable 2"
 	ld hl,CPM_STRING	;e4ae	21 9c e5 	! . .
 	call PRINT		;e4b1	cd 41 e9 	. A .
-	ld hl,le600h		;e4b4	21 00 e6 	! . .
-	ld a,h			;e4b7	7c 	|
-	add a,006h		;e4b8	c6 06 	. .
-	rrca			;e4ba	0f 	.
-	rrca			;e4bb	0f 	.
-	ld h,000h		;e4bc	26 00 	& .
-	ld l,a			;e4be	6f 	o
-	xor a			;e4bf	af 	.
+
+	; Compute available RAM
+	ld hl,BIOS_FUNCTABLE	; 0xE600
+	ld a,h			; 0xE6
+	add a,006h              ; +6 for CCP/BDOS = 0xEC
+	rrca                    ;
+	rrca			; 0x3B = 59 kilobytes
+	ld h,000h
+	ld l,a			; HL = 0x003B
+	xor a
 	ld b,010h		;e4c0	06 10 	. .
 	ld c,00ah		;e4c2	0e 0a 	. .
+
 le4c4h:
-	add hl,hl			;e4c4	29 	)
+	; HL = 0x00B9
+	add hl,hl		;e4c4	29 	)
 	rla			;e4c5	17 	.
 	jr c,le4cbh		;e4c6	38 03 	8 .
 	cp c			;e4c8	b9 	.
@@ -153,60 +185,69 @@ le4cbh:
 le4cdh:
 	dec b			;e4cd	05 	.
 	jr nz,le4c4h		;e4ce	20 f4 	  .
-	push af			;e4d0	f5 	.
-	ld a,l			;e4d1	7d 	}
-	add a,030h		;e4d2	c6 30 	. 0
-	ld c,a			;e4d4	4f 	O
-	call CONOUT		;e4d5	cd 33 e6 	. 3 .
 
-	pop af			;e4d8	f1 	.
-	add a,030h		;e4d9	c6 30 	. 0
-	ld c,a			;e4db	4f 	O
-	call CONOUT		;e4dc	cd 33 e6 	. 3 .
+	; Print available RAM size, here 59
+	push af
+	ld a,l
+	add a,030h		;0x30 = '0'
+	ld c,a
+	call CONOUT
 
-	ld hl,MICRAL_STR		;e4df	21 ee e5 	! . .
-	call PRINT		;e4e2	cd 41 e9 	. A .
-	ld a,04eh		;e4e5	3e 4e 	> N
-	out (052h),a		;e4e7	d3 52 	. R
-	ld a,03eh		;e4e9	3e 3e 	> >
-	out (052h),a		;e4eb	d3 52 	. R
-	ld a,027h		;e4ed	3e 27 	> '
-	out (053h),a		;e4ef	d3 53 	. S
-	ld a,000h		;e4f1	3e 00 	> .
-	ld (RAM_lf6cbh),a		;e4f3	32 cb f6 	2 . .
-	ld (RAM_lf6c5h),a		;e4f6	32 c5 f6 	2 . .
+	pop af
+	add a,030h		;0x30 = '0'
+	ld c,a
+	call CONOUT
+
+	; " k Bull Micral"
+	ld hl,MICRAL_STR
+	call PRINT
+
+	ld a,04eh
+	out (PORT_UART_MODE),a
+	ld a,03eh
+	out (PORT_UART_MODE),a
+	ld a,027h
+	out (PORT_UART_CMD),a
+	ld a,000h
+	ld (RAM_F6CB),a		;e4f3	32 cb f6 	2 . .
+	ld (RAM_F6C5),a		;e4f6	32 c5 f6 	2 . .
 	ld hl,lf38ah		;e4f9	21 8a f3 	! . .
 	ld (le67ah),hl		;e4fc	22 7a e6 	" z .
 	ld hl,le70dh		;e4ff	21 0d e7 	! . .
 	ld (0e6feh),hl		;e502	22 fe e6 	" . .
 	jp WBOOT		;e505	c3 7c e6 	. | .
+
 sub_e508h:
 	ld a,020h		;e508	3e 20 	>
-	ld (le97eh),a		;e50a	32 7e e9 	2 ~ .
+	ld (CURSOR_ATTR),a		;e50a	32 7e e9 	2 ~ .
 	ld a,0ceh		;e50d	3e ce 	> .
-	ld (le97fh),a		;e50f	32 7f e9 	2  .
-	jr sub_e532h		;e512	18 1e 	. .
+	ld (CURSOR_CHAR),a		;e50f	32 7f e9 	2  .
+	jr WRITE_VRAM		;e512	18 1e 	. .
 sub_e514h:
-	call sub_e532h		;e514	cd 32 e5 	. 2 .
-	ld a,(le97dh)		;e517	3a 7d e9 	: } .
+	call WRITE_VRAM		;e514	cd 32 e5 	. 2 .
+	ld a,(CURSOR_COL)		;e517	3a 7d e9 	: } .
 	inc a			;e51a	3c 	<
-	ld (le97dh),a		;e51b	32 7d e9 	2 } .
+	ld (CURSOR_COL),a		;e51b	32 7d e9 	2 } .
 	bit 7,a		;e51e	cb 7f 	. 
 	jr nz,le52dh		;e520	20 0b 	  .
 	cp 028h		;e522	fe 28 	. (
 	jr nz,sub_e514h		;e524	20 ee 	  .
 	ld a,080h		;e526	3e 80 	> .
-	ld (le97dh),a		;e528	32 7d e9 	2 } .
+	ld (CURSOR_COL),a		;e528	32 7d e9 	2 } .
 	jr sub_e514h		;e52b	18 e7 	. .
 le52dh:
 	cp 0a8h		;e52d	fe a8 	. .
 	jr nz,sub_e514h		;e52f	20 e3 	  .
 	ret			;e531	c9 	.
-sub_e532h:
-	ld hl,le97ch		;e532	21 7c e9 	! | .
-	ld a,(hl)			;e535	7e 	~
-	out (000h),a		;e536	d3 00 	. .
-	inc hl			;e538	23 	#
+
+; Usage copied from boot ROM. Writes to screen character.
+; Checks CURSOR_ROW, CURSOR_COL, CURSOR_ATTR, CURSOR_CHAR
+WRITE_VRAM:
+	ld hl,CURSOR_ROW
+	ld a,(hl)
+	out (PORT_VIDEO_ROW),a	; Set row number
+
+	inc hl			; Cursor column
 	ld d,(hl)			;e539	56 	V
 	ld a,(hl)			;e53a	7e 	~
 	or 040h		;e53b	f6 40 	. @
@@ -215,40 +256,45 @@ sub_e532h:
 	ld c,(hl)			;e53f	4e 	N
 	inc hl			;e540	23 	#
 	ld e,(hl)			;e541	5e 	^
-	ld hl,0ffffh		;e542	21 ff ff 	! . .
+
+	ld hl,RAM_FFFF		;e542	21 ff ff 	! . .
 	set 5,(hl)		;e545	cb ee 	. .
+
 	ld a,006h		;e547	3e 06 	> .
-	out (060h),a		;e549	d3 60 	. `
-le54bh:
-	in a,(070h)		;e54b	db 70 	. p
+	out (PORT_LUCY_REG),a		;e549	d3 60 	. `
+_wait_video_sync:
+	in a,(PORT_LUCY_DATA)
 	bit 0,a		;e54d	cb 47 	. G
-	jr z,le54bh		;e54f	28 fa 	( .
+	jr z,_wait_video_sync		;e54f	28 fa 	( .
 	ld a,(hl)			;e551	7e 	~
 	res 5,(hl)		;e552	cb ae 	. .
 	ld h,(hl)			;e554	66 	f
-	push hl			;e555	e5 	.
-	pop hl			;e556	e1 	.
-	out (020h),a		;e557	d3 20 	.
-	ld a,b			;e559	78 	x
-	out (001h),a		;e55a	d3 01 	. .
-	ld a,c			;e55c	79 	y
-	out (002h),a		;e55d	d3 02 	. .
-	ld a,d			;e55f	7a 	z
-	out (001h),a		;e560	d3 01 	. .
-	ld a,e			;e562	7b 	{
-	out (002h),a		;e563	d3 02 	. .
-	ld a,h			;e565	7c 	|
-	out (020h),a		;e566	d3 20 	.
-	ret			;e568	c9 	.
-	ld hl,le97ch		;e569	21 7c e9 	! | .
+	push hl			; Delay
+	pop hl
+	out (PORT_SYS_CTRL),a	; Enable video write mode
+	ld a,b
+	out (PORT_VIDEO_CHAR),a	; Write char (strobe)
+	ld a,c
+	out (PORT_VIDEO_ATTR),a	; Write attr
+	ld a,d
+	out (PORT_VIDEO_CHAR),a	; Write char
+	ld a,e
+	out (PORT_VIDEO_ATTR),a	; Write attr again (SAA51Z0 shenanigans probably)
+	ld a,h
+	out (PORT_SYS_CTRL),a	; Restore sys_flags
+	ret
+
+; Unused?
+le569h:
+	ld hl,CURSOR_ROW		;e569	21 7c e9 	! | .
 	ld a,(hl)			;e56c	7e 	~
-	out (000h),a		;e56d	d3 00 	. .
+	out (PORT_VIDEO_ROW),a		;e56d	d3 00 	. .
 	inc hl			;e56f	23 	#
 	ld d,(hl)			;e570	56 	V
 	ld a,(hl)			;e571	7e 	~
 	or 040h		;e572	f6 40 	. @
 	ld b,a			;e574	47 	G
-	ld hl,0ffffh		;e575	21 ff ff 	! . .
+	ld hl,RAM_FFFF		;e575	21 ff ff 	! . .
 	set 5,(hl)		;e578	cb ee 	. .
 	ld a,006h		;e57a	3e 06 	> .
 	out (060h),a		;e57c	d3 60 	. `
@@ -261,7 +307,7 @@ le57eh:
 	ld h,(hl)			;e587	66 	f
 	push hl			;e588	e5 	.
 	pop hl			;e589	e1 	.
-	out (020h),a		;e58a	d3 20 	.
+	out (PORT_SYS_CTRL),a		;e58a	d3 20 	.
 	ld a,b			;e58c	78 	x
 	out (001h),a		;e58d	d3 01 	. .
 	in a,(002h)		;e58f	db 02 	. .
@@ -271,12 +317,12 @@ le57eh:
 	in a,(002h)		;e595	db 02 	. .
 	ld e,a			;e597	5f 	_
 	ld a,h			;e598	7c 	|
-	out (020h),a		;e599	d3 20 	.
+	out (PORT_SYS_CTRL),a		;e599	d3 20 	.
 	ret			;e59b	c9 	.
+
 CPM_STRING:
 	db CR,LF,LF
-	db "CP/M vers 2.24 Portable 2"
-	db "              "
+	db "CP/M vers 2.24 Portable 2              "
 	db CR,LF
 	db "Copyright Digital (c) Research Inc."
 	db CR,LF,EOT
@@ -284,11 +330,9 @@ MICRAL_STR:
 	db " k Bull Micral"
 	db CR,LF,LF,EOT
 
-
-; BIOS function table
-le600h:
+; BIOS function table = 0xE600
+BIOS_FUNCTABLE:
 	jp BOOT
-le603h:
 	jp WBOOT
 	jp CONST
 	jp CONIN
@@ -350,10 +394,9 @@ LISTST:
 	ld l,0e9h		;e66b	2e e9 	. .
 	ld c,d			;e66d	4a 	J
 	rst 20h			;e66e	e7 	.
-le66fh:
+le66fh: ;RAM section?
 	add a,c			;e66f	81 	.
-le670h:
-	nop			;e670	00 	.
+	nop			; RAM_E670
 	ld bc,0ffffh		;e671	01 ff ff 	. . .
 	rst 38h			;e674	ff 	.
 	rst 38h			;e675	ff 	.
@@ -364,62 +407,70 @@ le670h:
 le67ah:
 	nop			;e67a	00 	.
 	nop			;e67b	00 	.
+
 WBOOT:
-	ld sp,RAM_lfbe3h		;e67c	31 e3 fb 	1 . .
+	ld sp,BIOS_STACK		;e67c	31 e3 fb 	1 . .
 	xor a			;e67f	af 	.
-	ld (RAM_lf6cah),a		;e680	32 ca f6 	2 . .
-	ld (RAM_lf6cch),a		;e683	32 cc f6 	2 . .
-	ld a,(RAM_lf6cbh)		;e686	3a cb f6 	: . .
+	ld (RAM_F6CA),a		;e680	32 ca f6 	2 . .
+	ld (RAM_F6CC),a		;e683	32 cc f6 	2 . .
+	ld a,(RAM_F6CB)		;e686	3a cb f6 	: . .
 	or a			;e689	b7 	.
 	call nz,sub_ea79h		;e68a	c4 79 ea 	. y .
 	ld a,000h		;e68d	3e 00 	> .
-	ld (RAM_lf6c5h),a		;e68f	32 c5 f6 	2 . .
+	ld (RAM_F6C5),a		;e68f	32 c5 f6 	2 . .
 	ld hl,0d000h		;e692	21 00 d0 	! . .
-	ld (RAM_lfae1h),hl		;e695	22 e1 fa 	" . .
+	ld (RAM_FAE1),hl		;e695	22 e1 fa 	" . .
 	ld a,008h		;e698	3e 08 	> .
-	ld (RAM_lf6c8h),a		;e69a	32 c8 f6 	2 . .
+	ld (RAM_F6C8),a		;e69a	32 c8 f6 	2 . .
 	ld hl,00001h		;e69d	21 01 00 	! . .
-	ld (RAM_lf6c6h),hl		;e6a0	22 c6 f6 	" . .
+	ld (RAM_F6C6),hl		;e6a0	22 c6 f6 	" . .
 le6a3h:
 	call sub_e99ch		;e6a3	cd 9c e9 	. . .
-	ld de,(RAM_lfae1h)		;e6a6	ed 5b e1 fa 	. [ . .
+	ld de,(RAM_FAE1)		;e6a6	ed 5b e1 fa 	. [ . .
 	ld a,(le981h+1)		;e6aa	3a 82 e9 	: . .
 	or a			;e6ad	b7 	.
 	jp nz,le700h		;e6ae	c2 00 e7 	. . .
-	ld hl,RAM_lf6dah		;e6b1	21 da f6 	! . .
+	ld hl,RAM_F6DA		;e6b1	21 da f6 	! . .
 	ld bc,00400h		;e6b4	01 00 04 	. . .
 le6b7h:
 	ldir		;e6b7	ed b0 	. .
-	ld (RAM_lfae1h),de		;e6b9	ed 53 e1 fa 	. S . .
-	ld a,(RAM_lf6c8h)		;e6bd	3a c8 f6 	: . .
+	ld (RAM_FAE1),de		;e6b9	ed 53 e1 fa 	. S . .
+	ld a,(RAM_F6C8)		;e6bd	3a c8 f6 	: . .
 	add a,004h		;e6c0	c6 04 	. .
-	ld (RAM_lf6c8h),a		;e6c2	32 c8 f6 	2 . .
+	ld (RAM_F6C8),a		;e6c2	32 c8 f6 	2 . .
 	cp 010h		;e6c5	fe 10 	. .
 	jr nz,le6a3h		;e6c7	20 da 	  .
 	xor a			;e6c9	af 	.
-	ld (RAM_lf6c8h),a		;e6ca	32 c8 f6 	2 . .
-	ld hl,(RAM_lf6c6h)		;e6cd	2a c6 f6 	* . .
+	ld (RAM_F6C8),a		;e6ca	32 c8 f6 	2 . .
+	ld hl,(RAM_F6C6)		;e6cd	2a c6 f6 	* . .
 	inc hl			;e6d0	23 	#
-	ld (RAM_lf6c6h),hl		;e6d1	22 c6 f6 	" . .
+	ld (RAM_F6C6),hl		;e6d1	22 c6 f6 	" . .
 	ld a,003h		;e6d4	3e 03 	> .
 	cp l			;e6d6	bd 	.
 	jp nz,le6a3h		;e6d7	c2 a3 e6 	. . .
 	ld a,001h		;e6da	3e 01 	> .
 	ld (le981h+1),a		;e6dc	32 82 e9 	2 . .
-	ld hl,RAM_lfbe3h		;e6df	21 e3 fb 	! . .
-	ld (RAM_lfadfh),hl		;e6e2	22 df fa 	" . .
-	ld a,0c3h		;e6e5	3e c3 	> .
-	ld (00000h),a		;e6e7	32 00 00 	2 . .
-	ld hl,le603h		;e6ea	21 03 e6 	! . .
-	ld (00001h),hl		;e6ed	22 01 00 	" . .
+	ld hl,BIOS_STACK		;e6df	21 e3 fb 	! . .
+	ld (RAM_FADF),hl		;e6e2	22 df fa 	" . .
+
+	; Exit program: jump to warm boot (C3 E6 03)
+	ld a,0c3h
+	ld (00000h),a
+	ld hl,BIOS_FUNCTABLE+3	; WARM_BOOT
+	ld (00001h),hl
+
+	; Jump to BDOS routine: C3 D8 06
 	ld (00005h),a		;e6f0	32 05 00 	2 . .
 	ld hl,0d806h		;e6f3	21 06 d8 	! . .
 	ld (00006h),hl		;e6f6	22 06 00 	" . .
+
 	ld a,(00004h)		;e6f9	3a 04 00 	: . .
 	ld c,a			;e6fc	4f 	O
-	jp 0d000h		;e6fd	c3 00 d0 	. . .
+	; Jump to CCP I assume? Shouldn't this be 0xDC00?
+	jp 0d000h
+
 le700h:
-	ld hl,RAM_lf8dah		;e700	21 da f8 	! . .
+	ld hl,RAM_F8DA		;e700	21 da f8 	! . .
 	ld bc,00200h		;e703	01 00 02 	. . .
 	xor a			;e706	af 	.
 	ld (le981h+1),a		;e707	32 82 e9 	2 . .
@@ -441,8 +492,6 @@ le715h:
 le724h:
 	dec b			;e724	05 	.
 	db "AUTO"
-
-
 
 sub_e729h:
 	ex (sp),hl		;e729	e3 	.
@@ -468,8 +517,6 @@ le738h:
 	pop bc			;e741	c1 	.
 	ex (sp),hl		;e742	e3 	.
 	ret			;e743	c9 	.
-
-
 
 sub_e744h:
 	ld a,01ah		;e744	3e 1a 	> .
@@ -519,7 +566,7 @@ SETSEC:
 	ret			;e77f	c9 	.
 
 SETDMA:
-	ld (RAM_lfadfh),bc		;e780	ed 43 df fa 	. C . .
+	ld (RAM_FADF),bc		;e780	ed 43 df fa 	. C . .
 	ret			;e784	c9 	.
 
 ;Select the disc drive in register C (0=A:, 1=B: ...). Called with E=0 or 0FFFFh.
@@ -550,15 +597,15 @@ SELDSK:
 	rra
 	jr c,return_dph	; Bit 0 of E == 1, return DPH and don't read
 
-	ld a,d			; Does nothing?
+	ld a,d			; Does nothing? Delay?
 
 	ld a,(DRIVENB)		;e795	3a da fa 	: . .
-	ld (RAM_lf6c5h),a		;e798	32 c5 f6 	2 . .
+	ld (RAM_F6C5),a		;e798	32 c5 f6 	2 . .
 	ld hl,00000h		;e79b	21 00 00 	! . .
-	ld (RAM_lf6c6h),hl		;e79e	22 c6 f6 	" . .
-	ld (RAM_lf6c8h),hl		;e7a1	22 c8 f6 	" . .
+	ld (RAM_F6C6),hl		;e79e	22 c6 f6 	" . .
+	ld (RAM_F6C8),hl		;e7a1	22 c8 f6 	" . .
 	call READ_SECTOR		;e7a4	cd 1d ea 	. . .
-	ld hl,RAM_lf6dah		;e7a7	21 da f6 	! . .
+	ld hl,RAM_F6DA		;e7a7	21 da f6 	! . .
 	ld a,001h		;e7aa	3e 01 	> .
 	cp (hl)			;e7ac	be 	.
 	jp z,le7bah		;e7ad	ca ba e7 	. . .
@@ -571,9 +618,9 @@ SELDSK:
 le7bah:
 	ld a,(DRIVENB)		;e7ba	3a da fa 	: . .
 	or a			;e7bd	b7 	.
-	ld de,RAM_lf547h		;e7be	11 47 f5 	. G .
+	ld de,RAM_F547		;e7be	11 47 f5 	. G .
 	jp z,le7c7h		;e7c1	ca c7 e7 	. . .
-	ld de,RAM_lf55bh		;e7c4	11 5b f5 	. [ .
+	ld de,RAM_F55B		;e7c4	11 5b f5 	. [ .
 le7c7h:
 	ld bc,00015h		;e7c7	01 15 00 	. . .
 	ldir		;e7ca	ed b0 	. .
@@ -616,35 +663,35 @@ DPHBASE:
 ; C=2 - Write can be deferred, no pre-read is necessary.
 WRITE:
 	xor a
-	ld (RAM_lf6d4h),a		;e7fc	32 d4 f6 	2 . .
+	ld (RAM_F6D4),a		;e7fc	32 d4 f6 	2 . .
 	ld a,c			;e7ff	79 	y
-	ld (RAM_lf6d5h),a		;e800	32 d5 f6 	2 . .
+	ld (RAM_F6D5),a		;e800	32 d5 f6 	2 . .
 	cp 002h			;e803	fe 02 	. .
 	jr nz,le821h		;e805	20 1a 	  .
 	ld a,(DRIVENB)		;e807	3a da fa 	: . .
-	ld (RAM_lf6cdh),a		;e80a	32 cd f6 	2 . .
-	ld (RAM_lf6cch),a		;e80d	32 cc f6 	2 . .
+	ld (RAM_F6CD),a		;e80a	32 cd f6 	2 . .
+	ld (RAM_F6CC),a		;e80d	32 cc f6 	2 . .
 	ld hl,(TRACK)		;e810	2a db fa 	* . .
-	ld (RAM_lf6ceh),hl		;e813	22 ce f6 	" . .
+	ld (RAM_F6CE),hl		;e813	22 ce f6 	" . .
 	ld a,(SECTOR)		;e816	3a dd fa 	: . .
-	ld (RAM_lf6d0h),a		;e819	32 d0 f6 	2 . .
+	ld (RAM_F6D0),a		;e819	32 d0 f6 	2 . .
 	ld a,008h		;e81c	3e 08 	> .
-	ld (RAM_lf6cch),a		;e81e	32 cc f6 	2 . .
+	ld (RAM_F6CC),a		;e81e	32 cc f6 	2 . .
 le821h:
-	ld a,(RAM_lf6cch)		;e821	3a cc f6 	: . .
+	ld a,(RAM_F6CC)		;e821	3a cc f6 	: . .
 	or a			;e824	b7 	.
 	jr z,le864h		;e825	28 3d 	( =
 	dec a			;e827	3d 	=
-	ld (RAM_lf6cch),a		;e828	32 cc f6 	2 . .
+	ld (RAM_F6CC),a		;e828	32 cc f6 	2 . .
 	ld a,(DRIVENB)		;e82b	3a da fa 	: . .
-	ld hl,RAM_lf6cdh		;e82e	21 cd f6 	! . .
+	ld hl,RAM_F6CD		;e82e	21 cd f6 	! . .
 	cp (hl)			;e831	be 	.
 	jr nz,le864h		;e832	20 30 	  0
-	ld hl,RAM_lf6ceh		;e834	21 ce f6 	! . .
+	ld hl,RAM_F6CE		;e834	21 ce f6 	! . .
 	call sub_e935h		;e837	cd 35 e9 	. 5 .
 	jr nz,le864h		;e83a	20 28 	  (
 	ld a,(SECTOR)		;e83c	3a dd fa 	: . .
-	ld hl,RAM_lf6d0h		;e83f	21 d0 f6 	! . .
+	ld hl,RAM_F6D0		;e83f	21 d0 f6 	! . .
 	cp (hl)			;e842	be 	.
 	jr nz,le864h		;e843	20 1f 	  .
 	inc (hl)			;e845	34 	4
@@ -657,36 +704,36 @@ le852h:
 	cp (hl)			;e852	be 	.
 	jr c,le85eh		;e853	38 09 	8 .
 	ld (hl),000h		;e855	36 00 	6 .
-	ld hl,(RAM_lf6ceh)		;e857	2a ce f6 	* . .
+	ld hl,(RAM_F6CE)		;e857	2a ce f6 	* . .
 	inc hl			;e85a	23 	#
-	ld (RAM_lf6ceh),hl		;e85b	22 ce f6 	" . .
+	ld (RAM_F6CE),hl		;e85b	22 ce f6 	" . .
 le85eh:
 	xor a			;e85e	af 	.
-	ld (RAM_lf6d3h),a		;e85f	32 d3 f6 	2 . .
+	ld (RAM_F6D3),a		;e85f	32 d3 f6 	2 . .
 	jr le87bh		;e862	18 17 	. .
 le864h:
 	xor a			;e864	af 	.
-	ld (RAM_lf6cch),a		;e865	32 cc f6 	2 . .
+	ld (RAM_F6CC),a		;e865	32 cc f6 	2 . .
 	inc a			;e868	3c 	<
-	ld (RAM_lf6d3h),a		;e869	32 d3 f6 	2 . .
+	ld (RAM_F6D3),a		;e869	32 d3 f6 	2 . .
 	jr le87bh		;e86c	18 0d 	. .
 
 READ:
 	ld a,001h		;e86e	3e 01 	> .
-	ld (RAM_lf6d4h),a		;e870	32 d4 f6 	2 . .
-	ld (RAM_lf6d3h),a		;e873	32 d3 f6 	2 . .
+	ld (RAM_F6D4),a		;e870	32 d4 f6 	2 . .
+	ld (RAM_F6D3),a		;e873	32 d3 f6 	2 . .
 	ld a,002h		;e876	3e 02 	> .
-	ld (RAM_lf6d5h),a		;e878	32 d5 f6 	2 . .
+	ld (RAM_F6D5),a		;e878	32 d5 f6 	2 . .
 le87bh:
 	xor a			;e87b	af 	.
-	ld (RAM_lf6d2h),a		;e87c	32 d2 f6 	2 . .
-	ld hl,RAM_lf6dah		;e87f	21 da f6 	! . .
-	ld (RAM_lfae1h),hl		;e882	22 e1 fa 	" . .
+	ld (RAM_F6D2),a		;e87c	32 d2 f6 	2 . .
+	ld hl,RAM_F6DA		;e87f	21 da f6 	! . .
+	ld (RAM_FAE1),hl		;e882	22 e1 fa 	" . .
 	ld a,(DRIVENB)		;e885	3a da fa 	: . .
 	or a			;e888	b7 	.
-	ld a,(RAM_lf547h)		;e889	3a 47 f5 	: G .
+	ld a,(RAM_F547)		;e889	3a 47 f5 	: G .
 	jr z,le891h		;e88c	28 03 	( .
-	ld a,(RAM_lf55bh)		;e88e	3a 5b f5 	: [ .
+	ld a,(RAM_F55B)		;e88e	3a 5b f5 	: [ .
 le891h:
 	ld b,a			;e891	47 	G
 	ld a,(SECTOR)		;e892	3a dd fa 	: . .
@@ -695,39 +742,39 @@ le897h:
 	or a			;e897	b7 	.
 	rra			;e898	1f 	.
 	djnz le897h		;e899	10 fc 	. .
-	ld (RAM_lf6c9h),a		;e89b	32 c9 f6 	2 . .
-	ld hl,RAM_lf6cah		;e89e	21 ca f6 	! . .
+	ld (RAM_F6C9),a		;e89b	32 c9 f6 	2 . .
+	ld hl,RAM_F6CA		;e89e	21 ca f6 	! . .
 	ld a,(hl)			;e8a1	7e 	~
 	ld (hl),001h		;e8a2	36 01 	6 .
 	or a			;e8a4	b7 	.
 	jr z,le8c8h		;e8a5	28 21 	( !
 	ld a,(DRIVENB)		;e8a7	3a da fa 	: . .
-	ld hl,RAM_lf6c5h		;e8aa	21 c5 f6 	! . .
+	ld hl,RAM_F6C5		;e8aa	21 c5 f6 	! . .
 	cp (hl)			;e8ad	be 	.
 	jr nz,le8c1h		;e8ae	20 11 	  .
-	ld hl,RAM_lf6c6h		;e8b0	21 c6 f6 	! . .
+	ld hl,RAM_F6C6		;e8b0	21 c6 f6 	! . .
 	call sub_e935h		;e8b3	cd 35 e9 	. 5 .
 	jr nz,le8c1h		;e8b6	20 09 	  .
-	ld a,(RAM_lf6c9h)		;e8b8	3a c9 f6 	: . .
-	ld hl,RAM_lf6c8h		;e8bb	21 c8 f6 	! . .
+	ld a,(RAM_F6C9)		;e8b8	3a c9 f6 	: . .
+	ld hl,RAM_F6C8		;e8bb	21 c8 f6 	! . .
 	cp (hl)			;e8be	be 	.
 	jr z,le8e5h		;e8bf	28 24 	( $
 le8c1h:
-	ld a,(RAM_lf6cbh)		;e8c1	3a cb f6 	: . .
+	ld a,(RAM_F6CB)		;e8c1	3a cb f6 	: . .
 	or a			;e8c4	b7 	.
 	call nz,sub_ea79h		;e8c5	c4 79 ea 	. y .
 le8c8h:
 	ld a,(DRIVENB)		;e8c8	3a da fa 	: . .
-	ld (RAM_lf6c5h),a		;e8cb	32 c5 f6 	2 . .
+	ld (RAM_F6C5),a		;e8cb	32 c5 f6 	2 . .
 	ld hl,(TRACK)		;e8ce	2a db fa 	* . .
-	ld (RAM_lf6c6h),hl		;e8d1	22 c6 f6 	" . .
-	ld a,(RAM_lf6c9h)		;e8d4	3a c9 f6 	: . .
-	ld (RAM_lf6c8h),a		;e8d7	32 c8 f6 	2 . .
-	ld a,(RAM_lf6d3h)		;e8da	3a d3 f6 	: . .
+	ld (RAM_F6C6),hl		;e8d1	22 c6 f6 	" . .
+	ld a,(RAM_F6C9)		;e8d4	3a c9 f6 	: . .
+	ld (RAM_F6C8),a		;e8d7	32 c8 f6 	2 . .
+	ld a,(RAM_F6D3)		;e8da	3a d3 f6 	: . .
 	or a			;e8dd	b7 	.
 	call nz,sub_e99ch		;e8de	c4 9c e9 	. . .
 	xor a			;e8e1	af 	.
-	ld (RAM_lf6cbh),a		;e8e2	32 cb f6 	2 . .
+	ld (RAM_F6CB),a		;e8e2	32 cb f6 	2 . .
 le8e5h:
 	ld a,(SECTOR)		;e8e5	3a dd fa 	: . .
 	and 007h		;e8e8	e6 07 	. .
@@ -740,28 +787,28 @@ le8e5h:
 	add hl,hl			;e8f1	29 	)
 	add hl,hl			;e8f2	29 	)
 	add hl,hl			;e8f3	29 	)
-	ld de,RAM_lf6dah		;e8f4	11 da f6 	. . .
+	ld de,RAM_F6DA		;e8f4	11 da f6 	. . .
 	add hl,de			;e8f7	19 	.
-	ld de,(RAM_lfadfh)		;e8f8	ed 5b df fa 	. [ . .
+	ld de,(RAM_FADF)		;e8f8	ed 5b df fa 	. [ . .
 	ld bc,00080h		;e8fc	01 80 00 	. . .
-	ld a,(RAM_lf6d4h)		;e8ff	3a d4 f6 	: . .
+	ld a,(RAM_F6D4)		;e8ff	3a d4 f6 	: . .
 	or a			;e902	b7 	.
 	jr nz,le90bh		;e903	20 06 	  .
 	ld a,001h		;e905	3e 01 	> .
-	ld (RAM_lf6cbh),a		;e907	32 cb f6 	2 . .
+	ld (RAM_F6CB),a		;e907	32 cb f6 	2 . .
 	ex de,hl			;e90a	eb 	.
 le90bh:
 	ldir		;e90b	ed b0 	. .
-	ld a,(RAM_lf6d5h)		;e90d	3a d5 f6 	: . .
+	ld a,(RAM_F6D5)		;e90d	3a d5 f6 	: . .
 	cp 001h		;e910	fe 01 	. .
-	ld a,(RAM_lf6d2h)		;e912	3a d2 f6 	: . .
+	ld a,(RAM_F6D2)		;e912	3a d2 f6 	: . .
 	ret nz			;e915	c0 	.
 	or a			;e916	b7 	.
 	ret nz			;e917	c0 	.
 	xor a			;e918	af 	.
-	ld (RAM_lf6cbh),a		;e919	32 cb f6 	2 . .
+	ld (RAM_F6CB),a		;e919	32 cb f6 	2 . .
 	call sub_ea79h		;e91c	cd 79 ea 	. y .
-	ld a,(RAM_lf6d2h)		;e91f	3a d2 f6 	: . .
+	ld a,(RAM_F6D2)		;e91f	3a d2 f6 	: . .
 	ret			;e922	c9 	.
 	call sub_ed3eh		;e923	cd 3e ed 	. > .
 	ld a,0ffh		;e926	3e ff 	> .
@@ -773,6 +820,7 @@ le92ch:
 	call sub_f468h		;e92e	cd 68 f4 	. h .
 	ret			;e931	c9 	.
 
+; No sector translation
 SECTRAN:
 	ld h,b
 	ld l,c
@@ -804,13 +852,13 @@ IOERR_ID:
 	db CR,LF,LF,"I/O error in reading identifier",EOT
 IOERR: ; Unused, e96f
 	db CR,LF,LF,"I/O error",EOT
-le97ch:
+CURSOR_ROW:
 	nop			;e97c	00 	.
-le97dh:
+CURSOR_COL:
 	nop			;e97d	00 	.
-le97eh:
-	nop			;e97e	00 	.
-le97fh:
+CURSOR_ATTR:
+	nop			;CURSOR_ATTR
+CURSOR_CHAR:
 	nop			;e97f	00 	.
 le980h:
 	nop			;e980	00 	.
@@ -823,7 +871,7 @@ le981h:
 	inc h			;e98a	24 	$
 le98bh:
 	ld a,(hl)			;e98b	7e 	~
-	ld hl,0ffffh		;e98c	21 ff ff 	! . .
+	ld hl,RAM_FFFF		;e98c	21 ff ff 	! . .
 	dec a			;e98f	3d 	=
 	jr z,le997h		;e990	28 05 	( .
 	set 2,(hl)		;e992	cb d6 	. .
@@ -835,12 +883,12 @@ le997h:
 	ret			;e99b	c9 	.
 sub_e99ch:
 	xor a			;e99c	af 	.
-	ld (RAM_lf6cch),a		;e99d	32 cc f6 	2 . .
+	ld (RAM_F6CC),a		;e99d	32 cc f6 	2 . .
 	ld a,(led2ch)		;e9a0	3a 2c ed 	: , .
 le9a3h:
 	dec a			;e9a3	3d 	=
 	ld (led2ch),a		;e9a4	32 2c ed 	2 , .
-	ld a,(RAM_lf6c8h)		;e9a7	3a c8 f6 	: . .
+	ld a,(RAM_F6C8)		;e9a7	3a c8 f6 	: . .
 	ld (led2bh),a		;e9aa	32 2b ed 	2 + .
 	ld a,088h		;e9ad	3e 88 	> .
 	ld (led2ah),a		;e9af	32 2a ed 	2 * .
@@ -853,25 +901,25 @@ le9a3h:
 	ld a,00ah		;e9c0	3e 0a 	> .
 	ld (led2ch),a		;e9c2	32 2c ed 	2 , .
 	ld a,(led2bh)		;e9c5	3a 2b ed 	: + .
-	ld (RAM_lf6c8h),a		;e9c8	32 c8 f6 	2 . .
-	ld a,(RAM_lf6c5h)		;e9cb	3a c5 f6 	: . .
+	ld (RAM_F6C8),a		;e9c8	32 c8 f6 	2 . .
+	ld a,(RAM_F6C5)		;e9cb	3a c5 f6 	: . .
 le9ceh:
 	ld (led29h),a		;e9ce	32 29 ed 	2 ) .
 	ld a,004h		;e9d1	3e 04 	> .
 	ld (led24h),a		;e9d3	32 24 ed 	2 $ .
 	ld a,000h		;e9d6	3e 00 	> .
-	ld (RAM_lf6d2h),a		;e9d8	32 d2 f6 	2 . .
+	ld (RAM_F6D2),a		;e9d8	32 d2 f6 	2 . .
 	ret			;e9db	c9 	.
 le9dch:
 	call sub_ec3fh		;e9dc	cd 3f ec 	. ? .
 	ld a,(led29h)		;e9df	3a 29 ed 	: ) .
 	ld c,a			;e9e2	4f 	O
-	ld a,(RAM_lf6c5h)		;e9e3	3a c5 f6 	: . .
+	ld a,(RAM_F6C5)		;e9e3	3a c5 f6 	: . .
 	cp c			;e9e6	b9 	.
 	jr nz,le9f3h		;e9e7	20 0a 	  .
 	ld a,(led28h)		;e9e9	3a 28 ed 	: ( .
 	ld c,a			;e9ec	4f 	O
-	ld a,(RAM_lf6c6h)		;e9ed	3a c6 f6 	: . .
+	ld a,(RAM_F6C6)		;e9ed	3a c6 f6 	: . .
 	cp c			;e9f0	b9 	.
 	jr z,le9f9h		;e9f1	28 06 	( .
 le9f3h:
@@ -886,9 +934,9 @@ le9f9h:
 	dec a			;ea02	3d 	=
 	ld (led25h),a		;ea03	32 25 ed 	2 % .
 	jp z,lecc0h		;ea06	ca c0 ec 	. . .
-	ld a,(RAM_lf6c8h)		;ea09	3a c8 f6 	: . .
+	ld a,(RAM_F6C8)		;ea09	3a c8 f6 	: . .
 	inc a			;ea0c	3c 	<
-	ld (RAM_lf6c8h),a		;ea0d	32 c8 f6 	2 . .
+	ld (RAM_F6C8),a		;ea0d	32 c8 f6 	2 . .
 	ld hl,(led26h)		;ea10	2a 26 ed 	* & .
 	ld de,00100h		;ea13	11 00 01 	. . .
 	add hl,de			;ea16	19 	.
@@ -911,20 +959,20 @@ READ_SECTOR:
 	ld a,00ah		;ea3b	3e 0a 	> .
 	ld (led2ch),a		;ea3d	32 2c ed 	2 , .
 	ld a,(led2bh)		;ea40	3a 2b ed 	: + .
-	ld (RAM_lf6c8h),a		;ea43	32 c8 f6 	2 . .
-	ld a,(RAM_lf6c5h)		;ea46	3a c5 f6 	: . .
+	ld (RAM_F6C8),a		;ea43	32 c8 f6 	2 . .
+	ld a,(RAM_F6C5)		;ea46	3a c5 f6 	: . .
 	ld (led29h),a		;ea49	32 29 ed 	2 ) .
 	ld a,004h		;ea4c	3e 04 	> .
 	ld (led24h),a		;ea4e	32 24 ed 	2 $ .
 	ld a,000h		;ea51	3e 00 	> .
-	ld (RAM_lf6d2h),a		;ea53	32 d2 f6 	2 . .
+	ld (RAM_F6D2),a		;ea53	32 d2 f6 	2 . .
 	ret			;ea56	c9 	.
 
 sub_ea57h:
 	call sub_ec14h		;ea57	cd 14 ec 	. . .
 	cp 0ffh		;ea5a	fe ff 	. .
 	ret z			;ea5c	c8 	.
-	ld a,(RAM_lfbe9h)		;ea5d	3a e9 fb 	: . .
+	ld a,(RAM_FBE9)		;ea5d	3a e9 fb 	: . .
 	ld d,a			;ea60	57 	W
 	ld a,(led2ah)		;ea61	3a 2a ed 	: * .
 	or d			;ea64	b2 	.
@@ -943,7 +991,7 @@ sub_ea79h:
 lea7ch:
 	dec a			;ea7c	3d 	=
 	ld (led2ch),a		;ea7d	32 2c ed 	2 , .
-	ld a,(RAM_lf6c8h)		;ea80	3a c8 f6 	: . .
+	ld a,(RAM_F6C8)		;ea80	3a c8 f6 	: . .
 	ld (led2bh),a		;ea83	32 2b ed 	2 + .
 	ld a,0a8h		;ea86	3e a8 	> .
 	ld (led2ah),a		;ea88	32 2a ed 	2 * .
@@ -954,28 +1002,28 @@ lea7ch:
 	cp 0ffh		;ea94	fe ff 	. .
 	jp z,lec52h		;ea96	ca 52 ec 	. R .
 	ld a,(led2bh)		;ea99	3a 2b ed 	: + .
-	ld (RAM_lf6c8h),a		;ea9c	32 c8 f6 	2 . .
+	ld (RAM_F6C8),a		;ea9c	32 c8 f6 	2 . .
 	ld a,00ah		;ea9f	3e 0a 	> .
 	ld (led2ch),a		;eaa1	32 2c ed 	2 , .
-	ld a,(RAM_lf6c5h)		;eaa4	3a c5 f6 	: . .
+	ld a,(RAM_F6C5)		;eaa4	3a c5 f6 	: . .
 	ld (led29h),a		;eaa7	32 29 ed 	2 ) .
 	ld a,004h		;eaaa	3e 04 	> .
 	ld (led24h),a		;eaac	32 24 ed 	2 $ .
 	ld a,000h		;eaaf	3e 00 	> .
-	ld (RAM_lf6d2h),a		;eab1	32 d2 f6 	2 . .
+	ld (RAM_F6D2),a		;eab1	32 d2 f6 	2 . .
 	ret			;eab4	c9 	.
 
 sub_eab5h:
 	di			;eab5	f3 	.
 	exx			;eab6	d9 	.
 	ld c,013h		;eab7	0e 13 	. .
-	ld hl,RAM_lfbe3h		;eab9	21 e3 fb 	! . .
+	ld hl,BIOS_STACK		;eab9	21 e3 fb 	! . .
 	exx			;eabc	d9 	.
 	ei			;eabd	fb 	.
 	ret			;eabe	c9 	.
 
 sub_eabfh:
-	ld a,(RAM_lf6c6h)		;eabf	3a c6 f6 	: . .
+	ld a,(RAM_F6C6)		;eabf	3a c6 f6 	: . .
 	ld (led28h),a		;eac2	32 28 ed 	2 ( .
 	ld hl,0fffdh		;eac5	21 fd ff 	! . .
 	bit 1,(hl)		;eac8	cb 4e 	. N
@@ -988,7 +1036,7 @@ sub_eabfh:
 lead6h:
 	ld hl,00000h		;ead6	21 00 00 	! . .
 lead9h:
-	ld (RAM_lfbe9h),hl		;ead9	22 e9 fb 	" . .
+	ld (RAM_FBE9),hl		;ead9	22 e9 fb 	" . .
 	ld hl,0ffffh		;eadc	21 ff ff 	! . .
 	push hl			;eadf	e5 	.
 	ld hl,0fffdh		;eae0	21 fd ff 	! . .
@@ -1007,7 +1055,7 @@ leaf6h:
 	res 7,(hl)		;eaf6	cb be 	. .
 leaf8h:
 	ld a,(hl)			;eaf8	7e 	~
-	out (020h),a		;eaf9	d3 20 	.
+	out (PORT_SYS_CTRL),a		;eaf9	d3 20 	.
 	call sub_ebb1h		;eafb	cd b1 eb 	. . .
 	ld a,0d0h		;eafe	3e d0 	> .
 	call FLOPPY_CMD		;eb00	cd c7 eb 	. . .
@@ -1021,7 +1069,7 @@ leaf8h:
 	jp nz,lec4ch		;eb12	c2 4c ec 	. L .
 	ld c,003h		;eb15	0e 03 	. .
 leb17h:
-	ld hl,RAM_lfbe3h		;eb17	21 e3 fb 	! . .
+	ld hl,BIOS_STACK		;eb17	21 e3 fb 	! . .
 	call sub_eab5h		;eb1a	cd b5 ea 	. . .
 	call SET_NMI_HANDLER		;eb1d	cd cf eb 	. . .
 	ld a,0c0h		;eb20	3e c0 	> .
@@ -1106,7 +1154,6 @@ _wait_busy_clear:
 	ld a,000h		;ebae	3e 00 	> .
 	ret			;ebb0	c9 	.
 
-
 sub_ebb1h:
 	ld a,006h		;ebb1	3e 06 	> .
 	out (060h),a		;ebb3	d3 60 	. `
@@ -1133,7 +1180,6 @@ _loop:
 	dec a
 	jr nz,_loop
 	ret
-
 
 SET_NMI_HANDLER:
 	push hl
@@ -1175,7 +1221,7 @@ RESTORE_NMI_HANDLER:
 	ret
 
 sub_ec14h:
-	ld a,(RAM_lf6c8h)		;ec14	3a c8 f6 	: . .
+	ld a,(RAM_F6C8)		;ec14	3a c8 f6 	: . .
 	inc a			;ec17	3c 	<
 	out (PORT_FDC_SECTOR),a		;ec18	d3 12 	. .
 	ld hl,(led26h)		;ec1a	2a 26 ed 	* & .
@@ -1199,9 +1245,9 @@ lec3ch:
 	ret			;ec3e	c9 	.
 
 sub_ec3fh:
-	ld hl,RAM_lf6dah		;ec3f	21 da f6 	! . .
+	ld hl,RAM_F6DA		;ec3f	21 da f6 	! . .
 	ld (led26h),hl		;ec42	22 26 ed 	" & .
-	ld a,(RAM_lf6c5h)		;ec45	3a c5 f6 	: . .
+	ld a,(RAM_F6C5)		;ec45	3a c5 f6 	: . .
 	call le981h+2		;ec48	cd 83 e9 	. . .
 	ret			;ec4b	c9 	.
 lec4ch:
@@ -1210,7 +1256,7 @@ lec4ch:
 	ret			;ec51	c9 	.
 lec52h:
 	ld a,(led2bh)		;ec52	3a 2b ed 	: + .
-	ld (RAM_lf6c8h),a		;ec55	32 c8 f6 	2 . .
+	ld (RAM_F6C8),a		;ec55	32 c8 f6 	2 . .
 	ld a,004h		;ec58	3e 04 	> .
 	ld (led25h),a		;ec5a	32 25 ed 	2 % .
 	ld (led24h),a		;ec5d	32 24 ed 	2 $ .
@@ -1247,18 +1293,18 @@ lec84h:
 	ld hl,led12h		;eca9	21 12 ed 	! . .
 lecach:
 	call PRINT		;ecac	cd 41 e9 	. A .
-	ld a,(RAM_lf6c5h)		;ecaf	3a c5 f6 	: . .
+	ld a,(RAM_F6C5)		;ecaf	3a c5 f6 	: . .
 	ld (led29h),a		;ecb2	32 29 ed 	2 ) .
 	ld a,00ah		;ecb5	3e 0a 	> .
 	ld (led2ch),a		;ecb7	32 2c ed 	2 , .
 	ld a,001h		;ecba	3e 01 	> .
-	ld (RAM_lf6d2h),a		;ecbc	32 d2 f6 	2 . .
+	ld (RAM_F6D2),a		;ecbc	32 d2 f6 	2 . .
 	ret			;ecbf	c9 	.
 lecc0h:
 	ld a,004h		;ecc0	3e 04 	> .
 	ld (led25h),a		;ecc2	32 25 ed 	2 % .
 	ld a,000h		;ecc5	3e 00 	> .
-	ld (RAM_lf6d2h),a		;ecc7	32 d2 f6 	2 . .
+	ld (RAM_F6D2),a		;ecc7	32 d2 f6 	2 . .
 	ret			;ecca	c9 	.
 ERRTRACK:
 	db CR,LF,"Piste erreur",EOT
@@ -1331,11 +1377,12 @@ led5bh:
 led5eh:
 	ld (lf372h),a		;ed5e	32 72 f3 	2 r .
 	ret			;ed61	c9 	.
+
 sub_ed62h:
 	in a,(070h)		;ed62	db 70 	. p
 	bit 0,a		;ed64	cb 47 	. G
 	jr z,sub_ed62h		;ed66	28 fa 	( .
-	in a,(030h)		;ed68	db 30 	. 0
+	in a,(PORT_KBD_DATA)
 	ld c,a			;ed6a	4f 	O
 	ld hl,lf38ah		;ed6b	21 8a f3 	! . .
 led6eh:
@@ -1359,7 +1406,7 @@ led81h:
 	jr z,ledcdh		;ed83	28 48 	( H
 	cp 0a0h		;ed85	fe a0 	. .
 	jr z,ledd1h		;ed87	28 48 	( H
-	ld a,(RAM_lfffbh)		;ed89	3a fb ff 	: . .
+	ld a,(RAM_FFFB)		;ed89	3a fb ff 	: . .
 	or a			;ed8c	b7 	.
 	jr nz,led9ch		;ed8d	20 0d 	  .
 	ld a,c			;ed8f	79 	y
@@ -1415,13 +1462,13 @@ ledd1h:
 	ld a,c			;edd3	79 	y
 	ret			;edd4	c9 	.
 ledd5h:
-	ld a,(RAM_lfffbh)		;edd5	3a fb ff 	: . .
+	ld a,(RAM_FFFB)		;edd5	3a fb ff 	: . .
 	cp 000h		;edd8	fe 00 	. .
 	ld a,0ffh		;edda	3e ff 	> .
 	jr z,lede0h		;eddc	28 02 	( .
 	ld a,000h		;edde	3e 00 	> .
 lede0h:
-	ld (RAM_lfffbh),a		;ede0	32 fb ff 	2 . .
+	ld (RAM_FFFB),a		;ede0	32 fb ff 	2 . .
 	jp led97h		;ede3	c3 97 ed 	. . .
 lede6h:
 	in a,(070h)		;ede6	db 70 	. p
@@ -1485,7 +1532,7 @@ lee3bh:
 	xor a			;ee58	af 	.
 	ld (lf363h),a		;ee59	32 63 f3 	2 c .
 	ld (lf366h),a		;ee5c	32 66 f3 	2 f .
-	out (003h),a		;ee5f	d3 03 	. .
+	out (PORT_SCROLL),a		;ee5f	d3 03 	. .
 	call sub_f2d6h		;ee61	cd d6 f2 	. . .
 	ret			;ee64	c9 	.
 lee65h:
@@ -1875,7 +1922,7 @@ lf126h:
 	ld c,(hl)			;f12b	4e 	N
 	inc hl			;f12c	23 	#
 	ld e,(hl)			;f12d	5e 	^
-	ld hl,0ffffh		;f12e	21 ff ff 	! . .
+	ld hl,RAM_FFFF		;f12e	21 ff ff 	! . .
 	set 5,(hl)		;f131	cb ee 	. .
 	ld a,006h		;f133	3e 06 	> .
 	out (060h),a		;f135	d3 60 	. `
@@ -1889,7 +1936,7 @@ lf137h:
 	ld h,(hl)			;f141	66 	f
 	push hl			;f142	e5 	.
 	pop hl			;f143	e1 	.
-	out (020h),a		;f144	d3 20 	.
+	out (PORT_SYS_CTRL),a		;f144	d3 20 	.
 	ld a,b			;f146	78 	x
 	out (001h),a		;f147	d3 01 	. .
 	ld a,c			;f149	79 	y
@@ -1899,7 +1946,7 @@ lf137h:
 	ld a,e			;f14f	7b 	{
 	out (002h),a		;f150	d3 02 	. .
 	ld a,h			;f152	7c 	|
-	out (020h),a		;f153	d3 20 	.
+	out (PORT_SYS_CTRL),a		;f153	d3 20 	.
 	ei			;f155	fb 	.
 	ret			;f156	c9 	.
 sub_f157h:
@@ -1917,7 +1964,7 @@ lf168h:
 	ld d,a			;f168	57 	W
 	or 040h		;f169	f6 40 	. @
 	ld b,a			;f16b	47 	G
-	ld hl,0ffffh		;f16c	21 ff ff 	! . .
+	ld hl,RAM_FFFF		;f16c	21 ff ff 	! . .
 	set 5,(hl)		;f16f	cb ee 	. .
 	ld a,006h		;f171	3e 06 	> .
 	out (060h),a		;f173	d3 60 	. `
@@ -1931,7 +1978,7 @@ lf175h:
 	ld h,(hl)			;f17f	66 	f
 	push hl			;f180	e5 	.
 	pop hl			;f181	e1 	.
-	out (020h),a		;f182	d3 20 	.
+	out (PORT_SYS_CTRL),a		;f182	d3 20 	.
 	ld a,b			;f184	78 	x
 	out (001h),a		;f185	d3 01 	. .
 	in a,(002h)		;f187	db 02 	. .
@@ -1941,7 +1988,7 @@ lf175h:
 	in a,(002h)		;f18d	db 02 	. .
 	ld e,a			;f18f	5f 	_
 	ld a,h			;f190	7c 	|
-	out (020h),a		;f191	d3 20 	.
+	out (PORT_SYS_CTRL),a		;f191	d3 20 	.
 	ei			;f193	fb 	.
 	ret			;f194	c9 	.
 sub_f195h:
@@ -1992,7 +2039,7 @@ lf1ddh:
 lf1e9h:
 	ld c,(hl)			;f1e9	4e 	N
 lf1eah:
-	ld a,(RAM_lfffbh)		;f1ea	3a fb ff 	: . .
+	ld a,(RAM_FFFB)		;f1ea	3a fb ff 	: . .
 	or a			;f1ed	b7 	.
 	jp z,lf23dh		;f1ee	ca 3d f2 	. = .
 	ld hl,lf37dh		;f1f1	21 7d f3 	! } .
@@ -2206,7 +2253,7 @@ lf345h:
 lf34ah:
 	xor a			;f34a	af 	.
 	ld (lf366h),a		;f34b	32 66 f3 	2 f .
-	out (003h),a		;f34e	d3 03 	. .
+	out (PORT_SCROLL),a		;f34e	d3 03 	. .
 	jp lf345h		;f350	c3 45 f3 	. E .
 sub_f353h:
 	call sub_f115h		;f353	cd 15 f1 	. . .
@@ -2510,22 +2557,22 @@ sub_f468h:
 	ret			;f480	c9 	.
 lf481h:
 	push hl			;f481	e5 	.
-	ld hl,0ffffh		;f482	21 ff ff 	! . .
+	ld hl,RAM_FFFF		;f482	21 ff ff 	! . .
 	set 2,(hl)		;f485	cb d6 	. .
 	ld a,(hl)			;f487	7e 	~
-	out (020h),a		;f488	d3 20 	.
+	out (PORT_SYS_CTRL),a		;f488	d3 20 	.
 	ld a,040h		;f48a	3e 40 	> @
 lf48ch:
 	dec a			;f48c	3d 	=
 	jr nz,lf48ch		;f48d	20 fd 	  .
 	res 2,(hl)		;f48f	cb 96 	. .
 	ld a,(hl)			;f491	7e 	~
-	out (020h),a		;f492	d3 20 	.
+	out (PORT_SYS_CTRL),a		;f492	d3 20 	.
 	pop hl			;f494	e1 	.
 lf495h:
 	xor a			;f495	af 	.
 	ret			;f496	c9 	.
-	ld a,(RAM_lfffbh)		;f497	3a fb ff 	: . .
+	ld a,(RAM_FFFB)		;f497	3a fb ff 	: . .
 	and a			;f49a	a7 	.
 	jp nz,lf4a7h		;f49b	c2 a7 f4 	. . .
 lf49eh:
@@ -2561,16 +2608,16 @@ sub_f4cfh:
 	ld hl,0ffffh		;f4d0	21 ff ff 	! . .
 	res 0,(hl)		;f4d3	cb 86 	. .
 	ld a,(hl)			;f4d5	7e 	~
-	out (020h),a		;f4d6	d3 20 	.
+	out (PORT_SYS_CTRL),a		;f4d6	d3 20 	.
 	set 0,(hl)		;f4d8	cb c6 	. .
 	ld a,c			;f4da	79 	y
 	out (040h),a		;f4db	d3 40 	. @
 	ld a,(hl)			;f4dd	7e 	~
-	out (020h),a		;f4de	d3 20 	.
+	out (PORT_SYS_CTRL),a		;f4de	d3 20 	.
 	res 0,(hl)		;f4e0	cb 86 	. .
 	ld a,(hl)			;f4e2	7e 	~
 	ld a,(hl)			;f4e3	7e 	~
-	out (020h),a		;f4e4	d3 20 	.
+	out (PORT_SYS_CTRL),a		;f4e4	d3 20 	.
 	pop hl			;f4e6	e1 	.
 	ret			;f4e7	c9 	.
 lf4e8h:
@@ -2588,7 +2635,7 @@ lf4e8h:
 	ld (lf539h),a		;f4fe	32 39 f5 	2 9 .
 lf501h:
 	pop bc			;f501	c1 	.
-	ld a,(RAM_lfffbh)		;f502	3a fb ff 	: . .
+	ld a,(RAM_FFFB)		;f502	3a fb ff 	: . .
 	and a			;f505	a7 	.
 	jp z,lf51ah		;f506	ca 1a f5 	. . .
 	ld hl,lf53ah		;f509	21 3a f5 	! : .
@@ -2634,13 +2681,9 @@ lf53ah:
 	rst 38h			;f546	ff 	.
 
 
-
-
 	org	0fbebh
 lfbebh:
 	db "@#\\'#)],|q`J[]"
-
-
 
 
 	org	0fc00h
