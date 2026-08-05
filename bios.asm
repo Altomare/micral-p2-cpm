@@ -297,7 +297,7 @@ _wait_video_sync:
 	ret
 
 ; Unused?
-le569h:
+sub_le569h:
 	ld hl,CURSOR_ROW		;e569	21 7c e9 	! | .
 	ld a,(hl)			;e56c	7e 	~
 	out (PORT_VIDEO_ROW),a		;e56d	d3 00 	. .
@@ -390,7 +390,7 @@ LIST:
 	call p,sub_e744h		;e654	f4 44 e7 	. D .
 CONST:
 	call sub_e729h		;e657	cd 29 e7 	. ) .
-	ld bc,le74fh		;e65a	01 4f e7 	. O .
+	ld bc,WAIT_UART_RX_READY		;e65a	01 4f e7 	. O .
 	inc hl			;e65d	23 	#
 	jp (hl)			;e65e	e9 	.
 	ld c,a			;e65f	4f 	O
@@ -421,43 +421,43 @@ le67ah:
 	nop			;e67b	00 	.
 
 WBOOT:
-	ld sp,BIOS_STACK		;e67c	31 e3 fb 	1 . .
+	ld sp,BIOS_STACK	;e67c	31 e3 fb 	1 . .
 	xor a			;e67f	af 	.
 	ld (RAM_F6CA),a		;e680	32 ca f6 	2 . .
 	ld (RAM_F6CC),a		;e683	32 cc f6 	2 . .
 	ld a,(RAM_F6CB)		;e686	3a cb f6 	: . .
 	or a			;e689	b7 	.
-	call nz,sub_ea79h		;e68a	c4 79 ea 	. y .
+	call nz,sub_ea79h	;e68a	c4 79 ea 	. y .
 	ld a,000h		;e68d	3e 00 	> .
 	ld (RAM_F6C5),a		;e68f	32 c5 f6 	2 . .
 	; Probably reads CCP + BDOS to RAM at 0xD000
 	ld hl,CCP		;CCP adress
-	ld (RAM_FAE1),hl		;e695	22 e1 fa 	" . .
+	ld (RAM_FAE1),hl	;e695	22 e1 fa 	" . .
 	ld a,008h		;e698	3e 08 	> .
 	ld (RAM_F6C8),a		;e69a	32 c8 f6 	2 . .
 	ld hl,00001h		;e69d	21 01 00 	! . .
-	ld (RAM_F6C6),hl		;e6a0	22 c6 f6 	" . .
+	ld (RAM_F6C6),hl	;e6a0	22 c6 f6 	" . .
 le6a3h:
 	call sub_e99ch		;e6a3	cd 9c e9 	. . .
-	ld de,(RAM_FAE1)		;e6a6	ed 5b e1 fa 	. [ . .
+	ld de,(RAM_FAE1)	;e6a6	ed 5b e1 fa 	. [ . .
 	ld a,(le981h+1)		;e6aa	3a 82 e9 	: . .
 	or a			;e6ad	b7 	.
 	jp nz,le700h		;e6ae	c2 00 e7 	. . .
 	ld hl,RAM_F6DA		;e6b1	21 da f6 	! . .
 	ld bc,00400h		;e6b4	01 00 04 	. . .
 le6b7h:
-	ldir		;e6b7	ed b0 	. .
-	ld (RAM_FAE1),de		;e6b9	ed 53 e1 fa 	. S . .
+	ldir			;e6b7	ed b0 	. .
+	ld (RAM_FAE1),de	;e6b9	ed 53 e1 fa 	. S . .
 	ld a,(RAM_F6C8)		;e6bd	3a c8 f6 	: . .
 	add a,004h		;e6c0	c6 04 	. .
 	ld (RAM_F6C8),a		;e6c2	32 c8 f6 	2 . .
-	cp 010h		;e6c5	fe 10 	. .
+	cp 010h			;e6c5	fe 10 	. .
 	jr nz,le6a3h		;e6c7	20 da 	  .
 	xor a			;e6c9	af 	.
 	ld (RAM_F6C8),a		;e6ca	32 c8 f6 	2 . .
-	ld hl,(RAM_F6C6)		;e6cd	2a c6 f6 	* . .
+	ld hl,(RAM_F6C6)	;e6cd	2a c6 f6 	* . .
 	inc hl			;e6d0	23 	#
-	ld (RAM_F6C6),hl		;e6d1	22 c6 f6 	" . .
+	ld (RAM_F6C6),hl	;e6d1	22 c6 f6 	" . .
 	ld a,003h		;e6d4	3e 03 	> .
 	cp l			;e6d6	bd 	.
 	jp nz,le6a3h		;e6d7	c2 a3 e6 	. . .
@@ -542,28 +542,34 @@ sub_e744h:
 	scf			;e74c	37 	7
 	sbc a,a			;e74d	9f 	.
 	ret			;e74e	c9 	.
-le74fh:
-	in a,(051h)		;e74f	db 51 	. Q
+
+WAIT_UART_RX_READY:
+	; Wait until RxRDY is empty
+	in a,(PORT_UART_STATUS)		;e74f	db 51 	. Q
 	and 002h		;e751	e6 02 	. .
 	ret z			;e753	c8 	.
 	ld a,0ffh		;e754	3e ff 	> .
 	ret			;e756	c9 	.
+
 READER:
-	call le74fh		;e757	cd 4f e7 	. O .
+	call WAIT_UART_RX_READY		;e757	cd 4f e7 	. O .
 	jp z,READER		;e75a	ca 57 e7 	. W .
-	in a,(050h)		;e75d	db 50 	. P
+	in a,(PORT_UART_DATA)		;e75d	db 50 	. P
 	ret			;e75f	c9 	.
-sub_e760h:
-	in a,(051h)		;e760	db 51 	. Q
+
+WAIT_UART_TX_READY:
+	; Wait until TxRDY is empty
+	in a,(PORT_UART_STATUS)		;e760	db 51 	. Q
 	and 001h		;e762	e6 01 	. .
 	ret z			;e764	c8 	.
 	ld a,0ffh		;e765	3e ff 	> .
 	ret			;e767	c9 	.
+
 PUNCH:
-	call sub_e760h		;e768	cd 60 e7 	. ` .
+	call WAIT_UART_TX_READY		;e768	cd 60 e7 	. ` .
 	jp z,PUNCH		;e76b	ca 68 e7 	. h .
 	ld a,c			;e76e	79 	y
-	out (050h),a		;e76f	d3 50 	. P
+	out (PORT_UART_DATA),a		;e76f	d3 50 	. P
 	ret			;e771	c9 	.
 
 HOME:
@@ -853,13 +859,13 @@ sub_e935h:
 
 ; Display characters at (HL) on console until EOT is reached
 PRINT:
-	ld a,(hl)			;e941	7e 	~
-	cp EOT		;e942	fe 03 	. .
-	ret z			;e944	c8 	.
-	ld c,a			;e945	4f 	O
-	call CONOUT		;e946	cd 33 e6 	. 3 .
-	inc hl			;e949	23 	#
-	jr PRINT		;e94a	18 f5 	. .
+	ld a,(hl)
+	cp EOT
+	ret z
+	ld c,a
+	call CONOUT
+	inc hl
+	jr PRINT
 
 IOERR_ID:
 	db CR,LF,LF,"I/O error in reading identifier",EOT
@@ -994,7 +1000,7 @@ sub_ea57h:
 	call FLOPPY_CMD		;ea65	cd c7 eb 	. . .
 lea68h:
 	in a,(010h)		;ea68	db 10 	. .
-	bit 0,a		;ea6a	cb 47 	. G
+	bit 0,a			;ea6a	cb 47 	. G
 	jr nz,lea68h		;ea6c	20 fa 	  .
 	call RESTORE_NMI_HANDLER		;ea6e	cd f9 eb 	. . .
 	and 03ch		;ea71	e6 3c 	. <
@@ -1013,9 +1019,9 @@ lea7ch:
 	ld (led2ah),a		;ea88	32 2a ed 	2 * .
 	ld hl,0ed39h		;ea8b	21 39 ed 	! 9 .
 	ld a,0a3h		;ea8e	3e a3 	> .
-	ld (hl),a			;ea90	77 	w
+	ld (hl),a		;ea90	77 	w
 	call sub_le9dch		;ea91	cd dc e9 	. . .
-	cp 0ffh		;ea94	fe ff 	. .
+	cp 0ffh			;ea94	fe ff 	. .
 	jp z,lec52h		;ea96	ca 52 ec 	. R .
 	ld a,(led2bh)		;ea99	3a 2b ed 	: + .
 	ld (RAM_F6C8),a		;ea9c	32 c8 f6 	2 . .
@@ -2558,6 +2564,7 @@ lf465h:
 lf466h:
 	nop			;f466	00 	.
 	nop			;f467	00 	.
+
 sub_f468h:
 	ld a,006h		;f468	3e 06 	> .
 	out (060h),a		;f46a	d3 60 	. `
@@ -2619,6 +2626,7 @@ lf4b6h:
 	call lf49eh		;f4c7	cd 9e f4 	. . .
 	ld c,052h		;f4ca	0e 52 	. R
 	jp lf49eh		;f4cc	c3 9e f4 	. . .
+
 sub_f4cfh:
 	push hl			;f4cf	e5 	.
 	ld hl,0ffffh		;f4d0	21 ff ff 	! . .
@@ -2668,28 +2676,32 @@ lf518h:
 	inc hl			;f518	23 	#
 	ld c,(hl)			;f519	4e 	N
 lf51ah:
-	call sub_f533h		;f51a	cd 33 f5 	. 3 .
-lf51dh:
-	call sub_f526h		;f51d	cd 26 f5 	. & .
-	jr z,lf51dh		;f520	28 fb 	( .
+	call DELAY		;f51a	cd 33 f5 	. 3 .
+_wait_uart_rxrdy:
+	; Wait until we can send
+	call CHECK_UART_TX
+	jr z,_wait_uart_rxrdy
 	ld a,c			;f522	79 	y
-	out (050h),a		;f523	d3 50 	. P
+	out (PORT_UART_DATA),a		;f523	d3 50 	. P
 	ret			;f525	c9 	.
-sub_f526h:
-	in a,(051h)		;f526	db 51 	. Q
+
+CHECK_UART_TX: ; Check if UART Tx register is empty and data set ready
+	in a,(PORT_UART_STATUS)		;f526	db 51 	. Q
 	and 001h		;f528	e6 01 	. .
 	ret z			;f52a	c8 	.
-	in a,(051h)		;f52b	db 51 	. Q
+	in a,(PORT_UART_STATUS)		;f52b	db 51 	. Q
 	and 080h		;f52d	e6 80 	. .
 	ret z			;f52f	c8 	.
 	ld a,0ffh		;f530	3e ff 	> .
 	ret			;f532	c9 	.
-sub_f533h:
-	ld a,0ffh		;f533	3e ff 	> .
-lf535h:
-	dec a			;f535	3d 	=
-	jr nz,lf535h		;f536	20 fd 	  .
-	ret			;f538	c9 	.
+
+DELAY:
+	ld a,0ffh
+_delay_loop:
+	dec a
+	jr nz,_delay_loop
+	ret
+
 lf539h:
 	nop			;f539	00 	.
 lf53ah:
