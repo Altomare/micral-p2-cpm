@@ -38,6 +38,8 @@ FDC_CMD_RESTORE:    equ	00fh            ; Restore to track 0, verify, 6ms step
 FDC_CMD_SEEK:       equ	01fh            ; Seek to track, verify, 6ms step
 FDC_CMD_STEP_IN:    equ	05fh            ; Step in, update track reg, 6ms step
 FDC_CMD_READ_SEC:   equ	088h            ; Read sector (side bit OR'd separately)
+FDC_CMD_READ_SEC0:  equ 0c0h		; Read sector, single sector,
+					; 256 bytes, no delay, side 0
 FDC_CMD_READ_ADDR:  equ	0c4h            ; Read address mark
 FDC_CMD_FORCE_INT:  equ	0d0h            ; Force interrupt (terminate command)
 
@@ -51,6 +53,9 @@ LF:                 equ	00ah            ; Line feed
 ESC:                equ	01bh            ; Escape
 EOT:                equ	003h            ; End of Text
 
+; Zero page
+ZERO_PAGE_USER: equ 00004h
+
 ; RAM addresses
 NMI_BACKUP:	equ 0ed2eh
 TRACK:		equ 0fadbh
@@ -61,7 +66,7 @@ DRIVENB:	equ 0fadah
 RAM_E670:	equ 0e670h
 RAM_F547:	equ 0f547h
 RAM_F55B:	equ 0f55bh
-RAM_F6C5:	equ 0f6c5h
+CURDRIVENB:	equ 0f6c5h ; Current drive number
 RAM_F6C6:	equ 0f6c6h
 RAM_F6C8:	equ 0f6c8h
 RAM_F6C9:	equ 0f6c9h
@@ -77,13 +82,17 @@ RAM_F6D4:	equ 0f6d4h
 RAM_F6D5:	equ 0f6d5h
 RAM_F6DA:	equ 0f6dah
 RAM_F8DA:	equ 0f8dah
-RAM_FADF:	equ 0fadfh ; Something to do with Floppy DMA?
-RAM_FAE1:	equ 0fae1h
+RAM_FADF:	equ 0fadfh ; Something to do with DMA?
+FLOPPY_DEST:	equ 0fae1h ; RAM Destination of what's read from floppy
 BIOS_STACK:	equ 0fbe3h
 RAM_FBE9:	equ 0fbe9h
 RAM_FFFB:	equ 0fffbh
 RAM_FFFE:	equ 0fffeh ; Set to zero in boot, then nothing is done with it
+
+; System flags?
 RAM_FFFF:	equ 0ffffh ; Bits are used as flags
+; Bit 2 = something to do with drive select?
+; Bit 3 = something to do with drive select? Also checked in bios
 
 BOOT:
 	jp _init
@@ -132,7 +141,7 @@ _clear_screen: ; Not sure since I don't have the SAA5120 datasheet
 	ld a,00eh
 	ld (CURSOR_CHAR),a	; Char = 0xE (Shift out??)
 	; Fill row?
-	call sub_e514h
+	call sub_e514
 	ld a,(CURSOR_ROW)
 	inc a
 	cp 019h
@@ -143,7 +152,7 @@ _clear_screen: ; Not sure since I don't have the SAA5120 datasheet
 	ld (CURSOR_COL),a	; Col = 0
 	ld (le980h),a		; Something to do with scroll
 	out (PORT_SCROLL),a
-	call sub_e508h
+	call sub_e508
 
 	; Interrupt mode 1, all handlers immediately return (RET = C9)
 	im 1
@@ -163,7 +172,7 @@ _clear_screen: ; Not sure since I don't have the SAA5120 datasheet
 
 	; Default user = 0
 	xor a
-	ld (00004h),a
+	ld (ZERO_PAGE_USER),a
 
 	; Print "CP/M vers 2.24 Portable 2"
 	ld hl,CPM_STRING	;e4ae	21 9c e5 	! . .
@@ -222,20 +231,20 @@ le4cdh:
 
 	ld a,000h
 	ld (RAM_F6CB),a		;e4f3	32 cb f6 	2 . .
-	ld (RAM_F6C5),a		;e4f6	32 c5 f6 	2 . .
+	ld (CURDRIVENB),a		;e4f6	32 c5 f6 	2 . .
 	ld hl,lf38ah		;e4f9	21 8a f3 	! . .
 	ld (le67ah),hl		;e4fc	22 7a e6 	" z .
 	ld hl,le70dh		;e4ff	21 0d e7 	! . .
 	ld (0e6feh),hl		;e502	22 fe e6 	" . .
 	jp WBOOT		;e505	c3 7c e6 	. | .
 
-sub_e508h:
+sub_e508:
 	ld a,020h		;e508	3e 20 	>
 	ld (CURSOR_ATTR),a		;e50a	32 7e e9 	2 ~ .
 	ld a,0ceh		;e50d	3e ce 	> .
 	ld (CURSOR_CHAR),a		;e50f	32 7f e9 	2  .
 	jr WRITE_VRAM		;e512	18 1e 	. .
-sub_e514h:
+sub_e514:
 	call WRITE_VRAM		;e514	cd 32 e5 	. 2 .
 	ld a,(CURSOR_COL)		;e517	3a 7d e9 	: } .
 	inc a			;e51a	3c 	<
@@ -243,13 +252,13 @@ sub_e514h:
 	bit 7,a		;e51e	cb 7f 	. 
 	jr nz,le52dh		;e520	20 0b 	  .
 	cp 028h		;e522	fe 28 	. (
-	jr nz,sub_e514h		;e524	20 ee 	  .
+	jr nz,sub_e514		;e524	20 ee 	  .
 	ld a,080h		;e526	3e 80 	> .
 	ld (CURSOR_COL),a		;e528	32 7d e9 	2 } .
-	jr sub_e514h		;e52b	18 e7 	. .
+	jr sub_e514		;e52b	18 e7 	. .
 le52dh:
 	cp 0a8h		;e52d	fe a8 	. .
-	jr nz,sub_e514h		;e52f	20 e3 	  .
+	jr nz,sub_e514		;e52f	20 e3 	  .
 	ret			;e531	c9 	.
 
 ; Usage copied from boot ROM. Writes to screen character.
@@ -260,14 +269,14 @@ WRITE_VRAM:
 	out (PORT_VIDEO_ROW),a	; Set row number
 
 	inc hl			; Cursor column
-	ld d,(hl)			;e539	56 	V
-	ld a,(hl)			;e53a	7e 	~
-	or 040h		;e53b	f6 40 	. @
+	ld d,(hl)		;e539	56 	V
+	ld a,(hl)		;e53a	7e 	~
+	or 040h			;e53b	f6 40 	. @
 	ld b,a			;e53d	47 	G
 	inc hl			;e53e	23 	#
-	ld c,(hl)			;e53f	4e 	N
+	ld c,(hl)		;e53f	4e 	N
 	inc hl			;e540	23 	#
-	ld e,(hl)			;e541	5e 	^
+	ld e,(hl)		;e541	5e 	^
 
 	ld hl,RAM_FFFF		;e542	21 ff ff 	! . .
 	set 5,(hl)		;e545	cb ee 	. .
@@ -291,7 +300,7 @@ _wait_video_sync:
 	ld a,d
 	out (PORT_VIDEO_CHAR),a	; Write char
 	ld a,e
-	out (PORT_VIDEO_ATTR),a	; Write attr again (SAA51Z0 shenanigans probably)
+	out (PORT_VIDEO_ATTR),a	; Write attr again (SAA5120 shenanigans probably)
 	ld a,h
 	out (PORT_SYS_CTRL),a	; Restore sys_flags
 	ret
@@ -309,11 +318,11 @@ sub_le569h:
 	ld hl,RAM_FFFF		;e575	21 ff ff 	! . .
 	set 5,(hl)		;e578	cb ee 	. .
 	ld a,006h		;e57a	3e 06 	> .
-	out (060h),a		;e57c	d3 60 	. `
-le57eh:
-	in a,(070h)		;e57e	db 70 	. p
+	out (PORT_LUCY_REG),a		;e57c	d3 60 	. `
+_le57eh:
+	in a,(PORT_LUCY_DATA)		;e57e	db 70 	. p
 	bit 0,a		;e580	cb 47 	. G
-	jr z,le57eh		;e582	28 fa 	( .
+	jr z,_le57eh		;e582	28 fa 	( .
 	ld a,(hl)			;e584	7e 	~
 	res 5,(hl)		;e585	cb ae 	. .
 	ld h,(hl)			;e587	66 	f
@@ -364,7 +373,7 @@ BIOS_FUNCTABLE:
 
 ; Write C to screen
 CONOUT:
-	call sub_e729h		;e633	cd 29 e7 	. ) .
+	call sub_e729		;e633	cd 29 e7 	. ) .
 	ld bc,lf4e8h		;e636	01 e8 f4 	. . .
 	sub l			;e639	95 	.
 	pop af			;e63a	f1 	.
@@ -374,22 +383,22 @@ CONOUT:
 	rst 20h			;e63e	e7 	.
 
 CONIN:
-	call sub_e729h		;e63f	cd 29 e7 	. ) .
+	call sub_e729		;e63f	cd 29 e7 	. ) .
 	ld bc,READER		;e642	01 57 e7 	. W .
 	ld c,l			;e645	4d 	M
-	ld a,i		;e646	ed 57 	. W
+	ld a,i			;e646	ed 57 	. W
 	rst 20h			;e648	e7 	.
 	ld b,h			;e649	44 	D
 	rst 20h			;e64a	e7 	.
 LIST:
-	call sub_e729h		;e64b	cd 29 e7 	. ) .
-	ld (bc),a			;e64e	02 	.
+	call sub_e729		;e64b	cd 29 e7 	. ) .
+	ld (bc),a		;e64e	02 	.
 	ret pe			;e64f	e8 	.
-	call p,sub_f195h		;e650	f4 95 f1 	. . .
+	call p,sub_f195		;e650	f4 95 f1 	. . .
 	sub a			;e653	97 	.
-	call p,sub_e744h		;e654	f4 44 e7 	. D .
+	call p,sub_e744		;e654	f4 44 e7 	. D .
 CONST:
-	call sub_e729h		;e657	cd 29 e7 	. ) .
+	call sub_e729		;e657	cd 29 e7 	. ) .
 	ld bc,WAIT_UART_RX_READY		;e65a	01 4f e7 	. O .
 	inc hl			;e65d	23 	#
 	jp (hl)			;e65e	e9 	.
@@ -398,7 +407,7 @@ CONST:
 	ld c,d			;e661	4a 	J
 	rst 20h			;e662	e7 	.
 LISTST:
-	call sub_e729h		;e663	cd 29 e7 	. ) .
+	call sub_e729		;e663	cd 29 e7 	. ) .
 	ld (bc),a			;e666	02 	.
 	ld h,0f5h		;e667	26 f5 	& .
 	ld c,h			;e669	4c 	L
@@ -406,53 +415,61 @@ LISTST:
 	ld l,0e9h		;e66b	2e e9 	. .
 	ld c,d			;e66d	4a 	J
 	rst 20h			;e66e	e7 	.
-IOBYTE: ;RAM section?
-	add a,c			;e66f	81 	.
-	nop			; RAM_E670
-	ld bc,0ffffh		;e671	01 ff ff 	. . .
-	rst 38h			;e674	ff 	.
-	rst 38h			;e675	ff 	.
-	rst 38h			;e676	ff 	.
-	rst 38h			;e677	ff 	.
-	rst 38h			;e678	ff 	.
-	rst 38h			;e679	ff 	.
-le67ah:
-	nop			;e67a	00 	.
-	nop			;e67b	00 	.
 
-WBOOT:
-	ld sp,BIOS_STACK	;e67c	31 e3 fb 	1 . .
+IOBYTE: ;RAM section
+	db 081h
+	db 00			; RAM_E670
+	db 01
+	db 0ffh
+	db 0ffh
+	db 0ffh
+	db 0ffh
+	db 0ffh
+	db 0ffh
+	db 0ffh
+	db 0ffh
+le67ah:
+	db 00
+	db 00
+
+WBOOT:	; Warm boot
+	ld sp,BIOS_STACK
+
 	xor a			;e67f	af 	.
 	ld (RAM_F6CA),a		;e680	32 ca f6 	2 . .
 	ld (RAM_F6CC),a		;e683	32 cc f6 	2 . .
 	ld a,(RAM_F6CB)		;e686	3a cb f6 	: . .
 	or a			;e689	b7 	.
-	call nz,sub_ea79h	;e68a	c4 79 ea 	. y .
-	ld a,000h		;e68d	3e 00 	> .
-	ld (RAM_F6C5),a		;e68f	32 c5 f6 	2 . .
+	call nz,sub_ea79	;e68a	c4 79 ea 	. y .
+
+	; Select drive 0
+	ld a,000h
+	ld (CURDRIVENB),a
+
 	; Probably reads CCP + BDOS to RAM at 0xD000
 	ld hl,CCP		;CCP adress
-	ld (RAM_FAE1),hl	;e695	22 e1 fa 	" . .
+	ld (FLOPPY_DEST),hl	;e695	22 e1 fa 	" . .
 	ld a,008h		;e698	3e 08 	> .
 	ld (RAM_F6C8),a		;e69a	32 c8 f6 	2 . .
 	ld hl,00001h		;e69d	21 01 00 	! . .
 	ld (RAM_F6C6),hl	;e6a0	22 c6 f6 	" . .
 le6a3h:
-	call sub_e99ch		;e6a3	cd 9c e9 	. . .
-	ld de,(RAM_FAE1)	;e6a6	ed 5b e1 fa 	. [ . .
-	ld a,(le981h+1)		;e6aa	3a 82 e9 	: . .
+	call sub_e99c		;read sectors?
+	ld de,(FLOPPY_DEST)	;e6a6	ed 5b e1 fa 	. [ . .
+	ld a,(le982h)		;e6aa	3a 82 e9 	: . .
 	or a			;e6ad	b7 	.
 	jp nz,le700h		;e6ae	c2 00 e7 	. . .
 	ld hl,RAM_F6DA		;e6b1	21 da f6 	! . .
-	ld bc,00400h		;e6b4	01 00 04 	. . .
+	ld bc,00400h		; 1024?
 le6b7h:
-	ldir			;e6b7	ed b0 	. .
-	ld (RAM_FAE1),de	;e6b9	ed 53 e1 fa 	. S . .
+	ldir
+	ld (FLOPPY_DEST),de	;e6b9	ed 53 e1 fa 	. S . .
 	ld a,(RAM_F6C8)		;e6bd	3a c8 f6 	: . .
 	add a,004h		;e6c0	c6 04 	. .
 	ld (RAM_F6C8),a		;e6c2	32 c8 f6 	2 . .
 	cp 010h			;e6c5	fe 10 	. .
 	jr nz,le6a3h		;e6c7	20 da 	  .
+
 	xor a			;e6c9	af 	.
 	ld (RAM_F6C8),a		;e6ca	32 c8 f6 	2 . .
 	ld hl,(RAM_F6C6)	;e6cd	2a c6 f6 	* . .
@@ -462,9 +479,9 @@ le6b7h:
 	cp l			;e6d6	bd 	.
 	jp nz,le6a3h		;e6d7	c2 a3 e6 	. . .
 	ld a,001h		;e6da	3e 01 	> .
-	ld (le981h+1),a		;e6dc	32 82 e9 	2 . .
-	ld hl,BIOS_STACK		;e6df	21 e3 fb 	! . .
-	ld (RAM_FADF),hl		;e6e2	22 df fa 	" . .
+	ld (le982h),a		;e6dc	32 82 e9 	2 . .
+	ld hl,BIOS_STACK	;e6df	21 e3 fb 	! . .
+	ld (RAM_FADF),hl	;e6e2	22 df fa 	" . .
 
 	; Exit program: jump to warm boot (C3 E6 03)
 	ld a,0c3h
@@ -473,12 +490,12 @@ le6b7h:
 	ld (00001h),hl
 
 	; Jump to BDOS routine: C3 D8 06
-	ld (00005h),a		;e6f0	32 05 00 	2 . .
-	ld hl,0d806h		;e6f3	21 06 d8 	! . .
-	ld (00006h),hl		;e6f6	22 06 00 	" . .
+	ld (00005h),a
+	ld hl,0d806h
+	ld (00006h),hl
 
-	; User code in high 4 bits of 0x0004
-	ld a,(00004h)
+	; User number in high 4 bits of 0x0004
+	ld a,(ZERO_PAGE_USER)
 	ld c,a
 	jp CCP
 
@@ -486,7 +503,7 @@ le700h:
 	ld hl,RAM_F8DA		;e700	21 da f8 	! . .
 	ld bc,00200h		;e703	01 00 02 	. . .
 	xor a			;e706	af 	.
-	ld (le981h+1),a		;e707	32 82 e9 	2 . .
+	ld (le982h),a		;e707	32 82 e9 	2 . .
 	jp le6b7h		;e70a	c3 b7 e6 	. . .
 le70dh:
 	ld hl,0d007h		;e70d	21 07 d0 	! . .
@@ -506,7 +523,7 @@ le724h:
 	dec b			;e724	05 	.
 	db "AUTO"
 
-sub_e729h:
+sub_e729:
 	ex (sp),hl		;e729	e3 	.
 	push bc			;e72a	c5 	.
 	ld b,(hl)		;e72b	46 	F
@@ -531,7 +548,7 @@ le738h:
 	ex (sp),hl		;e742	e3 	.
 	ret			;e743	c9 	.
 
-sub_e744h:
+sub_e744:
 	ld a,01ah		;e744	3e 1a 	> .
 	scf			;e746	37 	7
 	ret			;e747	c9 	.
@@ -543,34 +560,35 @@ sub_e744h:
 	sbc a,a			;e74d	9f 	.
 	ret			;e74e	c9 	.
 
+; Wait until RxRDY is empty, return 0xFF if ready
 WAIT_UART_RX_READY:
-	; Wait until RxRDY is empty
-	in a,(PORT_UART_STATUS)		;e74f	db 51 	. Q
-	and 002h		;e751	e6 02 	. .
-	ret z			;e753	c8 	.
-	ld a,0ffh		;e754	3e ff 	> .
-	ret			;e756	c9 	.
+	in a,(PORT_UART_STATUS)
+	and 002h
+	ret z
+	ld a,0ffh
+	ret
 
 READER:
-	call WAIT_UART_RX_READY		;e757	cd 4f e7 	. O .
-	jp z,READER		;e75a	ca 57 e7 	. W .
-	in a,(PORT_UART_DATA)		;e75d	db 50 	. P
-	ret			;e75f	c9 	.
+	call WAIT_UART_RX_READY
+	jp z,READER
+	in a,(PORT_UART_DATA)
+	ret
 
+; Wait until TxRDY is empty, return 0xFF if ready
 WAIT_UART_TX_READY:
-	; Wait until TxRDY is empty
-	in a,(PORT_UART_STATUS)		;e760	db 51 	. Q
-	and 001h		;e762	e6 01 	. .
-	ret z			;e764	c8 	.
-	ld a,0ffh		;e765	3e ff 	> .
-	ret			;e767	c9 	.
+	in a,(PORT_UART_STATUS)
+	and 001h
+	ret z
+	ld a,0ffh
+	ret
 
+; C -> UART
 PUNCH:
-	call WAIT_UART_TX_READY		;e768	cd 60 e7 	. ` .
-	jp z,PUNCH		;e76b	ca 68 e7 	. h .
-	ld a,c			;e76e	79 	y
-	out (PORT_UART_DATA),a		;e76f	d3 50 	. P
-	ret			;e771	c9 	.
+	call WAIT_UART_TX_READY
+	jp z,PUNCH
+	ld a,c
+	out (PORT_UART_DATA),a
+	ret
 
 HOME:
 	ld bc,00000h		;e772	01 00 00 	. . .
@@ -619,7 +637,7 @@ SELDSK:
 	ld a,d			; Does nothing? Delay?
 
 	ld a,(DRIVENB)		;e795	3a da fa 	: . .
-	ld (RAM_F6C5),a		;e798	32 c5 f6 	2 . .
+	ld (CURDRIVENB),a		;e798	32 c5 f6 	2 . .
 	ld hl,00000h		;e79b	21 00 00 	! . .
 	ld (RAM_F6C6),hl		;e79e	22 c6 f6 	" . .
 	ld (RAM_F6C8),hl		;e7a1	22 c8 f6 	" . .
@@ -707,7 +725,7 @@ le821h:
 	cp (hl)			;e831	be 	.
 	jr nz,le864h		;e832	20 30 	  0
 	ld hl,RAM_F6CE		;e834	21 ce f6 	! . .
-	call sub_e935h		;e837	cd 35 e9 	. 5 .
+	call sub_e935		;e837	cd 35 e9 	. 5 .
 	jr nz,le864h		;e83a	20 28 	  (
 	ld a,(SECTOR)		;e83c	3a dd fa 	: . .
 	ld hl,RAM_F6D0		;e83f	21 d0 f6 	! . .
@@ -747,7 +765,7 @@ le87bh:
 	xor a			;e87b	af 	.
 	ld (RAM_F6D2),a		;e87c	32 d2 f6 	2 . .
 	ld hl,RAM_F6DA		;e87f	21 da f6 	! . .
-	ld (RAM_FAE1),hl		;e882	22 e1 fa 	" . .
+	ld (FLOPPY_DEST),hl		;e882	22 e1 fa 	" . .
 	ld a,(DRIVENB)		;e885	3a da fa 	: . .
 	or a			;e888	b7 	.
 	ld a,(RAM_F547)		;e889	3a 47 f5 	: G .
@@ -768,11 +786,11 @@ le897h:
 	or a			;e8a4	b7 	.
 	jr z,le8c8h		;e8a5	28 21 	( !
 	ld a,(DRIVENB)		;e8a7	3a da fa 	: . .
-	ld hl,RAM_F6C5		;e8aa	21 c5 f6 	! . .
+	ld hl,CURDRIVENB		;e8aa	21 c5 f6 	! . .
 	cp (hl)			;e8ad	be 	.
 	jr nz,le8c1h		;e8ae	20 11 	  .
 	ld hl,RAM_F6C6		;e8b0	21 c6 f6 	! . .
-	call sub_e935h		;e8b3	cd 35 e9 	. 5 .
+	call sub_e935		;e8b3	cd 35 e9 	. 5 .
 	jr nz,le8c1h		;e8b6	20 09 	  .
 	ld a,(RAM_F6C9)		;e8b8	3a c9 f6 	: . .
 	ld hl,RAM_F6C8		;e8bb	21 c8 f6 	! . .
@@ -781,17 +799,17 @@ le897h:
 le8c1h:
 	ld a,(RAM_F6CB)		;e8c1	3a cb f6 	: . .
 	or a			;e8c4	b7 	.
-	call nz,sub_ea79h		;e8c5	c4 79 ea 	. y .
+	call nz,sub_ea79		;e8c5	c4 79 ea 	. y .
 le8c8h:
 	ld a,(DRIVENB)		;e8c8	3a da fa 	: . .
-	ld (RAM_F6C5),a		;e8cb	32 c5 f6 	2 . .
+	ld (CURDRIVENB),a		;e8cb	32 c5 f6 	2 . .
 	ld hl,(TRACK)		;e8ce	2a db fa 	* . .
 	ld (RAM_F6C6),hl		;e8d1	22 c6 f6 	" . .
 	ld a,(RAM_F6C9)		;e8d4	3a c9 f6 	: . .
 	ld (RAM_F6C8),a		;e8d7	32 c8 f6 	2 . .
 	ld a,(RAM_F6D3)		;e8da	3a d3 f6 	: . .
 	or a			;e8dd	b7 	.
-	call nz,sub_e99ch		;e8de	c4 9c e9 	. . .
+	call nz,sub_e99c		;e8de	c4 9c e9 	. . .
 	xor a			;e8e1	af 	.
 	ld (RAM_F6CB),a		;e8e2	32 cb f6 	2 . .
 le8e5h:
@@ -826,17 +844,17 @@ le90bh:
 	ret nz			;e917	c0 	.
 	xor a			;e918	af 	.
 	ld (RAM_F6CB),a		;e919	32 cb f6 	2 . .
-	call sub_ea79h		;e91c	cd 79 ea 	. y .
+	call sub_ea79		;e91c	cd 79 ea 	. y .
 	ld a,(RAM_F6D2)		;e91f	3a d2 f6 	: . .
 	ret			;e922	c9 	.
-	call sub_ed3eh		;e923	cd 3e ed 	. > .
+	call sub_ed3e		;e923	cd 3e ed 	. > .
 	ld a,0ffh		;e926	3e ff 	> .
 	jr z,le92ch		;e928	28 02 	( .
 	ld a,000h		;e92a	3e 00 	> .
 le92ch:
 	or a			;e92c	b7 	.
 	ret			;e92d	c9 	.
-	call sub_f468h		;e92e	cd 68 f4 	. h .
+	call sub_f468		;e92e	cd 68 f4 	. h .
 	ret			;e931	c9 	.
 
 ; No sector translation
@@ -845,7 +863,7 @@ SECTRAN:
 	ld l,c
 	ret
 
-sub_e935h:
+sub_e935:
 	ex de,hl		;e935	eb 	.
 	ld hl,TRACK		;e936	21 db fa 	! . .
 	ld a,(de)		;e939	1a 	.
@@ -882,26 +900,33 @@ CURSOR_CHAR:
 le980h:
 	nop			;e980	00 	.
 le981h:
-	ld bc,02101h		;e981	01 01 21 	. . !
-	ld (hl),b			;e984	70 	p
-	and 085h		;e985	e6 85 	. .
-	ld l,a			;e987	6f 	o
-	jr nc,le98bh		;e988	30 01 	0 .
-	inc h			;e98a	24 	$
-le98bh:
-	ld a,(hl)			;e98b	7e 	~
-	ld hl,RAM_FFFF		;e98c	21 ff ff 	! . .
-	dec a			;e98f	3d 	=
-	jr z,le997h		;e990	28 05 	( .
-	set 2,(hl)		;e992	cb d6 	. .
-	res 3,(hl)		;e994	cb 9e 	. .
-	ret			;e996	c9 	.
-le997h:
-	set 3,(hl)		;e997	cb de 	. .
-	res 2,(hl)		;e999	cb 96 	. .
-	ret			;e99b	c9 	.
+	db 001h
+le982h:
+	db 001h
 
-sub_e99ch:
+; A = drive number
+sub_e983:
+	ld hl, RAM_E670
+	; Add A to HL (L+=A, if carry flag H+=1)
+	add a,l
+	ld l,a
+	jr nc,_no_carry
+	inc h
+_no_carry:
+
+	ld a,(hl)		;e98b	7e
+	ld hl,RAM_FFFF		;e98c	21 ff ff
+	dec a			;e98f	3d
+	jr z,le997h		;e990	28 05
+	set 2,(hl)		;e992	cb d6
+	res 3,(hl)		;e994	cb 9e
+	ret			;e996	c9
+le997h:
+	set 3,(hl)		;e997	cb de
+	res 2,(hl)		;e999	cb 96
+	ret
+
+sub_e99c:
 	xor a			;e99c	af 	.
 	ld (RAM_F6CC),a		;e99d	32 cc f6 	2 . .
 	ld a,(led2ch)		;e9a0	3a 2c ed 	: , .
@@ -914,15 +939,15 @@ le9a3h:
 	ld (led2ah),a		;e9af	32 2a ed 	2 * .
 	ld hl,0ed39h		;e9b2	21 39 ed 	! 9 .
 	ld a,0a2h		;e9b5	3e a2 	> .
-	ld (hl),a			;e9b7	77 	w
+	ld (hl),a		;e9b7	77 	w
 	call sub_le9dch		;e9b8	cd dc e9 	. . .
-	cp 0ffh		;e9bb	fe ff 	. .
+	cp 0ffh			;e9bb	fe ff 	. .
 	jp z,lec52h		;e9bd	ca 52 ec 	. R .
 	ld a,00ah		;e9c0	3e 0a 	> .
 	ld (led2ch),a		;e9c2	32 2c ed 	2 , .
 	ld a,(led2bh)		;e9c5	3a 2b ed 	: + .
 	ld (RAM_F6C8),a		;e9c8	32 c8 f6 	2 . .
-	ld a,(RAM_F6C5)		;e9cb	3a c5 f6 	: . .
+	ld a,(CURDRIVENB)	;e9cb	3a c5 f6 	: . .
 le9ceh:
 	ld (led29h),a		;e9ce	32 29 ed 	2 ) .
 	ld a,004h		;e9d1	3e 04 	> .
@@ -932,10 +957,10 @@ le9ceh:
 	ret			;e9db	c9 	.
 
 sub_le9dch:
-	call sub_ec3fh		;e9dc	cd 3f ec 	. ? .
+	call sub_ec3f		;e9dc	cd 3f ec 	. ? .
 	ld a,(led29h)		;e9df	3a 29 ed 	: ) .
 	ld c,a			;e9e2	4f 	O
-	ld a,(RAM_F6C5)		;e9e3	3a c5 f6 	: . .
+	ld a,(CURDRIVENB)		;e9e3	3a c5 f6 	: . .
 	cp c			;e9e6	b9 	.
 	jr nz,le9f3h		;e9e7	20 0a 	  .
 	ld a,(led28h)		;e9e9	3a 28 ed 	: ( .
@@ -944,11 +969,11 @@ sub_le9dch:
 	cp c			;e9f0	b9 	.
 	jr z,le9f9h		;e9f1	28 06 	( .
 le9f3h:
-	call sub_eabfh		;e9f3	cd bf ea 	. . .
+	call sub_eabf		;e9f3	cd bf ea 	. . .
 	cp 0ffh		;e9f6	fe ff 	. .
 	ret z			;e9f8	c8 	.
 le9f9h:
-	call sub_ea57h		;e9f9	cd 57 ea 	. W .
+	call sub_ea57		;e9f9	cd 57 ea 	. W .
 	cp 0ffh		;e9fc	fe ff 	. .
 	ret z			;e9fe	c8 	.
 	ld a,(led25h)		;e9ff	3a 25 ed 	: % .
@@ -970,18 +995,18 @@ READ_SECTOR:
 	ld hl,0ed39h		;ea22	21 39 ed 	! 9 .
 	ld a,0a2h		;ea25	3e a2 	> .
 	ld (hl),a			;ea27	77 	w
-	call sub_ec3fh		;ea28	cd 3f ec 	. ? .
-	call sub_eabfh		;ea2b	cd bf ea 	. . .
-	cp 0ffh		;ea2e	fe ff 	. .
+	call sub_ec3f		;ea28	cd 3f ec 	. ? .
+	call sub_eabf		;ea2b	cd bf ea 	. . .
+	cp 0ffh			;ea2e	fe ff 	. .
 	jp z,lec52h		;ea30	ca 52 ec 	. R .
-	call sub_ea57h		;ea33	cd 57 ea 	. W .
-	cp 0ffh		;ea36	fe ff 	. .
+	call sub_ea57		;ea33	cd 57 ea 	. W .
+	cp 0ffh			;ea36	fe ff 	. .
 	jp z,lec52h		;ea38	ca 52 ec 	. R .
 	ld a,00ah		;ea3b	3e 0a 	> .
 	ld (led2ch),a		;ea3d	32 2c ed 	2 , .
 	ld a,(led2bh)		;ea40	3a 2b ed 	: + .
 	ld (RAM_F6C8),a		;ea43	32 c8 f6 	2 . .
-	ld a,(RAM_F6C5)		;ea46	3a c5 f6 	: . .
+	ld a,(CURDRIVENB)	;ea46	3a c5 f6 	: . .
 	ld (led29h),a		;ea49	32 29 ed 	2 ) .
 	ld a,004h		;ea4c	3e 04 	> .
 	ld (led24h),a		;ea4e	32 24 ed 	2 $ .
@@ -989,26 +1014,29 @@ READ_SECTOR:
 	ld (RAM_F6D2),a		;ea53	32 d2 f6 	2 . .
 	ret			;ea56	c9 	.
 
-sub_ea57h:
-	call sub_ec14h		;ea57	cd 14 ec 	. . .
-	cp 0ffh		;ea5a	fe ff 	. .
+sub_ea57:
+	call sub_ec14		;ea57	cd 14 ec 	. . .
+	cp 0ffh			;ea5a	fe ff 	. .
 	ret z			;ea5c	c8 	.
 	ld a,(RAM_FBE9)		;ea5d	3a e9 fb 	: . .
 	ld d,a			;ea60	57 	W
 	ld a,(led2ah)		;ea61	3a 2a ed 	: * .
 	or d			;ea64	b2 	.
 	call FLOPPY_CMD		;ea65	cd c7 eb 	. . .
-lea68h:
-	in a,(010h)		;ea68	db 10 	. .
-	bit 0,a			;ea6a	cb 47 	. G
-	jr nz,lea68h		;ea6c	20 fa 	  .
-	call RESTORE_NMI_HANDLER		;ea6e	cd f9 eb 	. . .
+
+	; Wait for floppy to be done
+_floppybusy:
+	in a,(PORT_FDC_CMD)
+	bit 0,a
+	jr nz,_floppybusy
+
+	call RESTORE_NMI_HANDLER
 	and 03ch		;ea71	e6 3c 	. <
 	ret z			;ea73	c8 	.
 	ld a,004h		;ea74	3e 04 	> .
 	jp lec4ch		;ea76	c3 4c ec 	. L .
 
-sub_ea79h:
+sub_ea79:
 	ld a,(led2ch)		;ea79	3a 2c ed 	: , .
 lea7ch:
 	dec a			;ea7c	3d 	=
@@ -1027,7 +1055,7 @@ lea7ch:
 	ld (RAM_F6C8),a		;ea9c	32 c8 f6 	2 . .
 	ld a,00ah		;ea9f	3e 0a 	> .
 	ld (led2ch),a		;eaa1	32 2c ed 	2 , .
-	ld a,(RAM_F6C5)		;eaa4	3a c5 f6 	: . .
+	ld a,(CURDRIVENB)		;eaa4	3a c5 f6 	: . .
 	ld (led29h),a		;eaa7	32 29 ed 	2 ) .
 	ld a,004h		;eaaa	3e 04 	> .
 	ld (led24h),a		;eaac	32 24 ed 	2 $ .
@@ -1035,7 +1063,7 @@ lea7ch:
 	ld (RAM_F6D2),a		;eab1	32 d2 f6 	2 . .
 	ret			;eab4	c9 	.
 
-sub_eab5h:
+sub_eab5:
 	di			;eab5	f3 	.
 	exx			;eab6	d9 	.
 	ld c,013h		;eab7	0e 13 	. .
@@ -1044,7 +1072,7 @@ sub_eab5h:
 	ei			;eabd	fb 	.
 	ret			;eabe	c9 	.
 
-sub_eabfh:
+sub_eabf:
 	ld a,(RAM_F6C6)		;eabf	3a c6 f6 	: . .
 	ld (led28h),a		;eac2	32 28 ed 	2 ( .
 	ld hl,0fffdh		;eac5	21 fd ff 	! . .
@@ -1058,14 +1086,14 @@ sub_eabfh:
 lead6h:
 	ld hl,00000h		;ead6	21 00 00 	! . .
 lead9h:
-	ld (RAM_FBE9),hl		;ead9	22 e9 fb 	" . .
-	ld hl,0ffffh		;eadc	21 ff ff 	! . .
+	ld (RAM_FBE9),hl	;ead9	22 e9 fb 	" . .
+	ld hl,RAM_FFFF		;eadc	21 ff ff 	! . .
 	push hl			;eadf	e5 	.
 	ld hl,0fffdh		;eae0	21 fd ff 	! . .
 	bit 2,(hl)		;eae3	cb 56 	. V
 	pop hl			;eae5	e1 	.
 	jr z,leaech		;eae6	28 04 	( .
-	cp 02bh		;eae8	fe 2b 	. +
+	cp 02bh			;eae8	fe 2b 	. +
 	jr leaeeh		;eaea	18 02 	. .
 leaech:
 	cp 016h		;eaec	fe 16 	. .
@@ -1078,28 +1106,28 @@ leaf6h:
 leaf8h:
 	ld a,(hl)			;eaf8	7e 	~
 	out (PORT_SYS_CTRL),a		;eaf9	d3 20 	.
-	call sub_ebb1h		;eafb	cd b1 eb 	. . .
-	ld a,0d0h		;eafe	3e d0 	> .
+	call sub_ebb1		;eafb	cd b1 eb 	. . .
+	ld a,FDC_CMD_FORCE_INT		;eafe	3e d0 	> .
 	call FLOPPY_CMD		;eb00	cd c7 eb 	. . .
-	in a,(010h)		;eb03	db 10 	. .
+	in a,(PORT_FDC_CMD)		;eb03	db 10 	. .
 	bit 7,a		;eb05	cb 7f 	. 
 	ld a,002h		;eb07	3e 02 	> .
 	jp nz,lec4ch		;eb09	c2 4c ec 	. L .
-	in a,(010h)		;eb0c	db 10 	. .
+	in a,(PORT_FDC_CMD)		;eb0c	db 10 	. .
 	bit 0,a		;eb0e	cb 47 	. G
 	ld a,002h		;eb10	3e 02 	> .
 	jp nz,lec4ch		;eb12	c2 4c ec 	. L .
 	ld c,003h		;eb15	0e 03 	. .
 leb17h:
 	ld hl,BIOS_STACK		;eb17	21 e3 fb 	! . .
-	call sub_eab5h		;eb1a	cd b5 ea 	. . .
+	call sub_eab5		;eb1a	cd b5 ea 	. . .
 	call SET_NMI_HANDLER		;eb1d	cd cf eb 	. . .
-	ld a,0c0h		;eb20	3e c0 	> .
+	ld a,FDC_CMD_READ_SEC0		;eb20	3e c0 	> .
 	call FLOPPY_CMD		;eb22	cd c7 eb 	. . .
-leb25h:
-	in a,(010h)		;eb25	db 10 	. .
-	bit 0,a		;eb27	cb 47 	. G
-	jp nz,leb25h		;eb29	c2 25 eb 	. % .
+_floppybusy:
+	in a,(PORT_FDC_CMD)
+	bit 0,a
+	jp nz,_floppybusy
 	call RESTORE_NMI_HANDLER		;eb2c	cd f9 eb 	. . .
 	and 018h		;eb2f	e6 18 	. .
 	jr z,leb5fh		;eb31	28 2c 	( ,
@@ -1107,24 +1135,25 @@ leb25h:
 	ld a,c			;eb34	79 	y
 	cp 002h		;eb35	fe 02 	. .
 	jp z,leb48h		;eb37	ca 48 eb 	. H .
-	call sub_eb4eh		;eb3a	cd 4e eb 	. N .
+	call sub_eb4e		;eb3a	cd 4e eb 	. N .
 	ld a,c			;eb3d	79 	y
 	cp 000h		;eb3e	fe 00 	. .
 	jp nz,leb17h		;eb40	c2 17 eb 	. . .
 	ld a,001h		;eb43	3e 01 	> .
 	jp lec4ch		;eb45	c3 4c ec 	. L .
 leb48h:
-	call sub_eb92h		;eb48	cd 92 eb 	. . .
+	call sub_eb92		;eb48	cd 92 eb 	. . .
 	jp leb17h		;eb4b	c3 17 eb 	. . .
-sub_eb4eh:
-	ld a,0d0h		;eb4e	3e d0 	> .
+sub_eb4e:
+	ld a,FDC_CMD_FORCE_INT		;eb4e	3e d0 	> .
 	call FLOPPY_CMD		;eb50	cd c7 eb 	. . .
+	; Step in
 	ld a,05ch		;eb53	3e 5c 	> \
 	call FLOPPY_CMD		;eb55	cd c7 eb 	. . .
-leb58h:
-	in a,(010h)		;eb58	db 10 	. .
-	bit 0,a		;eb5a	cb 47 	. G
-	jr nz,leb58h		;eb5c	20 fa 	  .
+_floppybusy:
+	in a,(PORT_FDC_CMD)
+	bit 0,a
+	jr nz,_floppybusy
 	ret			;eb5e	c9 	.
 leb5fh:
 	in a,(PORT_FDC_SECTOR)		;eb5f	db 12 	. .
@@ -1132,22 +1161,23 @@ leb5fh:
 leb63h:
 	ld a,b			;eb63	78 	x
 	out (013h),a		;eb64	d3 13 	. .
+	; Seek
 	ld a,01ch		;eb66	3e 1c 	> .
 	call FLOPPY_CMD		;eb68	cd c7 eb 	. . .
-leb6bh:
-	in a,(010h)		;eb6b	db 10 	. .
-	bit 0,a		;eb6d	cb 47 	. G
-	jr nz,leb6bh		;eb6f	20 fa 	  .
+_floppybusy:
+	in a,(PORT_FDC_CMD)
+	bit 0,a
+	jr nz,_floppybusy
 	and 018h		;eb71	e6 18 	. .
 	jp nz,leb7eh		;eb73	c2 7e eb 	. ~ .
-	in a,(010h)		;eb76	db 10 	. .
+	in a,(PORT_FDC_CMD)		;eb76	db 10 	. .
 	bit 2,a		;eb78	cb 57 	. W
 	ret z			;eb7a	c8 	.
 	ld a,b			;eb7b	78 	x
 	or a			;eb7c	b7 	.
 	ret z			;eb7d	c8 	.
 leb7eh:
-	call sub_eb92h		;eb7e	cd 92 eb 	. . .
+	call sub_eb92		;eb7e	cd 92 eb 	. . .
 	cp 0ffh		;eb81	fe ff 	. .
 	ret z			;eb83	c8 	.
 	ld a,(led24h)		;eb84	3a 24 ed 	: $ .
@@ -1156,7 +1186,7 @@ leb7eh:
 	jr nz,leb63h		;eb8b	20 d6 	  .
 	ld a,001h		;eb8d	3e 01 	> .
 	jp lec4ch		;eb8f	c3 4c ec 	. L .
-sub_eb92h:
+sub_eb92:
 	ld a,000h		;eb92	3e 00 	> .
 	ld (led28h),a		;eb94	32 28 ed 	2 ( .
 	ld a,FDC_CMD_FORCE_INT
@@ -1176,13 +1206,13 @@ _wait_busy_clear:
 	ld a,000h		;ebae	3e 00 	> .
 	ret			;ebb0	c9 	.
 
-sub_ebb1h:
+sub_ebb1:
 	ld a,006h		;ebb1	3e 06 	> .
-	out (060h),a		;ebb3	d3 60 	. `
-	in a,(070h)		;ebb5	db 70 	. p
+	out (PORT_LUCY_REG),a		;ebb3	d3 60 	. `
+	in a,(PORT_LUCY_DATA)		;ebb5	db 70 	. p
 	and 002h		;ebb7	e6 02 	. .
 	ret z			;ebb9	c8 	.
-	in a,(010h)		;ebba	db 10 	. .
+	in a,(PORT_FDC_CMD)		;ebba	db 10 	. .
 	ld de,00c00h		;ebbc	11 00 0c 	. . .
 
 ; delay, DE = delay time
@@ -1242,7 +1272,7 @@ RESTORE_NMI_HANDLER:
 	pop hl
 	ret
 
-sub_ec14h:
+sub_ec14:
 	ld a,(RAM_F6C8)		;ec14	3a c8 f6 	: . .
 	inc a			;ec17	3c 	<
 	out (PORT_FDC_SECTOR),a		;ec18	d3 12 	. .
@@ -1257,7 +1287,7 @@ sub_ec14h:
 	ld a,(led2ah)		;ec29	3a 2a ed 	: * .
 	cp 088h		;ec2c	fe 88 	. .
 	jr z,lec3ch		;ec2e	28 0c 	( .
-	in a,(010h)		;ec30	db 10 	. .
+	in a,(PORT_FDC_CMD)		;ec30	db 10 	. .
 	bit 6,a		;ec32	cb 77 	. w
 	jp z,lec3ch		;ec34	ca 3c ec 	. < .
 	ld a,003h		;ec37	3e 03 	> .
@@ -1266,12 +1296,13 @@ lec3ch:
 	ld a,000h		;ec3c	3e 00 	> .
 	ret			;ec3e	c9 	.
 
-sub_ec3fh:
+sub_ec3f:
 	ld hl,RAM_F6DA		;ec3f	21 da f6 	! . .
 	ld (led26h),hl		;ec42	22 26 ed 	" & .
-	ld a,(RAM_F6C5)		;ec45	3a c5 f6 	: . .
-	call le981h+2		;ec48	cd 83 e9 	. . .
+	ld a,(CURDRIVENB)	;ec45	3a c5 f6 	: . .
+	call sub_e983		;ec48	cd 83 e9 	. . .
 	ret			;ec4b	c9 	.
+
 lec4ch:
 	ld (led2dh),a		;ec4c	32 2d ed 	2 - .
 	ld a,0ffh		;ec4f	3e ff 	> .
@@ -1315,7 +1346,7 @@ lec84h:
 	ld hl,led12h		;eca9	21 12 ed 	! . .
 lecach:
 	call PRINT		;ecac	cd 41 e9 	. A .
-	ld a,(RAM_F6C5)		;ecaf	3a c5 f6 	: . .
+	ld a,(CURDRIVENB)		;ecaf	3a c5 f6 	: . .
 	ld (led29h),a		;ecb2	32 29 ed 	2 ) .
 	ld a,00ah		;ecb5	3e 0a 	> .
 	ld (led2ch),a		;ecb7	32 2c ed 	2 , .
@@ -1375,10 +1406,10 @@ NMI_HANDLER:
 	ex af,af'		;ed3b	08 	.
 	retn			;ed3c	ed 45 	. E
 
-sub_ed3eh:
+sub_ed3e:
 	ld a,007h		;ed3e	3e 07 	> .
-	out (060h),a		;ed40	d3 60 	. `
-	in a,(070h)		;ed42	db 70 	. p
+	out (PORT_LUCY_REG),a		;ed40	d3 60 	. `
+	in a,(PORT_LUCY_DATA)		;ed42	db 70 	. p
 	and 001h		;ed44	e6 01 	. .
 	ld a,0ffh		;ed46	3e ff 	> .
 	jr z,led4bh		;ed48	28 01 	( .
@@ -1388,22 +1419,23 @@ led4bh:
 	ret			;ed4c	c9 	.
 led4dh:
 	ld a,007h		;ed4d	3e 07 	> .
-	out (060h),a		;ed4f	d3 60 	. `
+	out (PORT_LUCY_REG),a		;ed4f	d3 60 	. `
 led51h:
-	in a,(070h)		;ed51	db 70 	. p
+	in a,(PORT_LUCY_DATA)		;ed51	db 70 	. p
 	bit 1,a		;ed53	cb 4f 	. O
 	jp z,lede6h		;ed55	ca e6 ed 	. . .
-	call sub_ed62h		;ed58	cd 62 ed 	. b .
+	call sub_ed62		;ed58	cd 62 ed 	. b .
 led5bh:
 	ld (lf371h),a		;ed5b	32 71 f3 	2 q .
 led5eh:
 	ld (lf372h),a		;ed5e	32 72 f3 	2 r .
 	ret			;ed61	c9 	.
 
-sub_ed62h:
-	in a,(070h)		;ed62	db 70 	. p
-	bit 0,a		;ed64	cb 47 	. G
-	jr z,sub_ed62h		;ed66	28 fa 	( .
+sub_ed62:
+	in a,(PORT_LUCY_DATA)
+	bit 0,a			; Wait for data ready
+	jr z,sub_ed62		;ed66	28 fa 	( .
+
 	in a,(PORT_KBD_DATA)
 	ld c,a			;ed6a	4f 	O
 	ld hl,lf38ah		;ed6b	21 8a f3 	! . .
@@ -1493,7 +1525,7 @@ lede0h:
 	ld (RAM_FFFB),a		;ede0	32 fb ff 	2 . .
 	jp led97h		;ede3	c3 97 ed 	. . .
 lede6h:
-	in a,(070h)		;ede6	db 70 	. p
+	in a,(PORT_LUCY_DATA)		;ede6	db 70 	. p
 	bit 0,a		;ede8	cb 47 	. G
 	jp nz,lee01h		;edea	c2 01 ee 	. . .
 	push bc			;eded	c5 	.
@@ -1510,7 +1542,7 @@ ledfdh:
 	ld a,(lf372h)		;edfd	3a 72 f3 	: r .
 	ret			;ee00	c9 	.
 lee01h:
-	call sub_ed62h		;ee01	cd 62 ed 	. b .
+	call sub_ed62		;ee01	cd 62 ed 	. b .
 	push bc			;ee04	c5 	.
 	ld b,a			;ee05	47 	G
 	ld a,(lf371h)		;ee06	3a 71 f3 	: q .
@@ -1519,7 +1551,7 @@ lee01h:
 	pop bc			;ee0b	c1 	.
 	jp nz,led5bh		;ee0c	c2 5b ed 	. [ .
 	jp ledfdh		;ee0f	c3 fd ed 	. . .
-sub_ee12h:
+sub_ee12:
 	ld a,019h		;ee12	3e 19 	> .
 	ld (lf362h),a		;ee14	32 62 f3 	2 b .
 	xor a			;ee17	af 	.
@@ -1528,7 +1560,7 @@ sub_ee12h:
 	ld (lf365h),a		;ee1e	32 65 f3 	2 e .
 	ld a,02eh		;ee21	3e 2e 	> .
 	ld (lf364h),a		;ee23	32 64 f3 	2 d .
-	call sub_f115h		;ee26	cd 15 f1 	. . .
+	call sub_f115		;ee26	cd 15 f1 	. . .
 	ld a,(lf374h)		;ee29	3a 74 f3 	: t .
 	cp 028h		;ee2c	fe 28 	. (
 	ld a,080h		;ee2e	3e 80 	> .
@@ -1536,7 +1568,7 @@ sub_ee12h:
 	ld a,001h		;ee32	3e 01 	> .
 lee34h:
 	ld (lf363h),a		;ee34	32 63 f3 	2 c .
-	call sub_f115h		;ee37	cd 15 f1 	. . .
+	call sub_f115		;ee37	cd 15 f1 	. . .
 	xor a			;ee3a	af 	.
 lee3bh:
 	ld (lf362h),a		;ee3b	32 62 f3 	2 b .
@@ -1546,7 +1578,7 @@ lee3bh:
 	ld (lf364h),a		;ee44	32 64 f3 	2 d .
 	ld a,00eh		;ee47	3e 0e 	> .
 	ld (lf365h),a		;ee49	32 65 f3 	2 e .
-	call sub_f353h		;ee4c	cd 53 f3 	. S .
+	call sub_f353		;ee4c	cd 53 f3 	. S .
 	ld a,(lf362h)		;ee4f	3a 62 f3 	: b .
 	inc a			;ee52	3c 	<
 	cp 019h		;ee53	fe 19 	. .
@@ -1555,11 +1587,11 @@ lee3bh:
 	ld (lf363h),a		;ee59	32 63 f3 	2 c .
 	ld (lf366h),a		;ee5c	32 66 f3 	2 f .
 	out (PORT_SCROLL),a		;ee5f	d3 03 	. .
-	call sub_f2d6h		;ee61	cd d6 f2 	. . .
+	call sub_f2d6		;ee61	cd d6 f2 	. . .
 	ret			;ee64	c9 	.
 lee65h:
-	call sub_ee12h		;ee65	cd 12 ee 	. . .
-	call sub_f2d6h		;ee68	cd d6 f2 	. . .
+	call sub_ee12		;ee65	cd 12 ee 	. . .
+	call sub_f2d6		;ee68	cd d6 f2 	. . .
 	xor a			;ee6b	af 	.
 	ld (lf362h),a		;ee6c	32 62 f3 	2 b .
 	ld (lf363h),a		;ee6f	32 63 f3 	2 c .
@@ -1602,17 +1634,17 @@ leebch:
 leec6h:
 	ld hl,(lf362h)		;eec6	2a 62 f3 	* b .
 	push hl			;eec9	e5 	.
-	call sub_f2d6h		;eeca	cd d6 f2 	. . .
+	call sub_f2d6		;eeca	cd d6 f2 	. . .
 	pop hl			;eecd	e1 	.
 	push hl			;eece	e5 	.
 	ld a,018h		;eecf	3e 18 	> .
 	cp l			;eed1	bd 	.
 	jr nz,leee1h		;eed2	20 0d 	  .
 leed4h:
-	call sub_efaeh		;eed4	cd ae ef 	. . .
+	call sub_efae		;eed4	cd ae ef 	. . .
 	pop hl			;eed7	e1 	.
 	ld (lf362h),hl		;eed8	22 62 f3 	" b .
-	call sub_f2d6h		;eedb	cd d6 f2 	. . .
+	call sub_f2d6		;eedb	cd d6 f2 	. . .
 	jp leebch		;eede	c3 bc ee 	. . .
 leee1h:
 	ld e,018h		;eee1	1e 18 	. .
@@ -1626,15 +1658,15 @@ leee3h:
 	ld l,e			;eeec	6b 	k
 	ld h,d			;eeed	62 	b
 	inc e			;eeee	1c 	.
-	call sub_eef6h		;eeef	cd f6 ee 	. . .
+	call sub_eef6		;eeef	cd f6 ee 	. . .
 	dec e			;eef2	1d 	.
 	pop hl			;eef3	e1 	.
 	jr leee3h		;eef4	18 ed 	. .
-sub_eef6h:
+sub_eef6:
 	push hl			;eef6	e5 	.
 	push de			;eef7	d5 	.
 	ld (lf362h),hl		;eef8	22 62 f3 	" b .
-	call sub_f157h		;eefb	cd 57 f1 	. W .
+	call sub_f157		;eefb	cd 57 f1 	. W .
 	ld a,c			;eefe	79 	y
 	ld (lf364h),a		;eeff	32 64 f3 	2 d .
 	ld a,e			;ef02	7b 	{
@@ -1642,14 +1674,14 @@ sub_eef6h:
 	pop de			;ef06	d1 	.
 	push de			;ef07	d5 	.
 	ld (lf362h),de		;ef08	ed 53 62 f3 	. S b .
-	call sub_f115h		;ef0c	cd 15 f1 	. . .
+	call sub_f115		;ef0c	cd 15 f1 	. . .
 	pop de			;ef0f	d1 	.
 	pop hl			;ef10	e1 	.
 	inc d			;ef11	14 	.
 	inc h			;ef12	24 	$
 	ld a,(lf374h)		;ef13	3a 74 f3 	: t .
 	cp h			;ef16	bc 	.
-	jr nz,sub_eef6h		;ef17	20 dd 	  .
+	jr nz,sub_eef6		;ef17	20 dd 	  .
 	ret			;ef19	c9 	.
 lef1ah:
 	pop hl			;ef1a	e1 	.
@@ -1657,8 +1689,8 @@ lef1ah:
 	ld d,000h		;ef1c	16 00 	. .
 	ld e,l			;ef1e	5d 	]
 	inc e			;ef1f	1c 	.
-	call sub_eef6h		;ef20	cd f6 ee 	. . .
-	call sub_efaeh		;ef23	cd ae ef 	. . .
+	call sub_eef6		;ef20	cd f6 ee 	. . .
+	call sub_efae		;ef23	cd ae ef 	. . .
 	pop hl			;ef26	e1 	.
 	ld (lf362h),hl		;ef27	22 62 f3 	" b .
 	push hl			;ef2a	e5 	.
@@ -1674,23 +1706,23 @@ lef37h:
 	ld a,018h		;ef3c	3e 18 	> .
 	cp (hl)			;ef3e	be 	.
 	jp nz,lef4fh		;ef3f	c2 4f ef 	. O .
-	call sub_efaeh		;ef42	cd ae ef 	. . .
+	call sub_efae		;ef42	cd ae ef 	. . .
 	pop hl			;ef45	e1 	.
 	ld (lf362h),hl		;ef46	22 62 f3 	" b .
-	call sub_f2d6h		;ef49	cd d6 f2 	. . .
+	call sub_f2d6		;ef49	cd d6 f2 	. . .
 	jp leebch		;ef4c	c3 bc ee 	. . .
 lef4fh:
 	ld hl,lf362h		;ef4f	21 62 f3 	! b .
 	push hl			;ef52	e5 	.
 	inc (hl)			;ef53	34 	4
-	call sub_f157h		;ef54	cd 57 f1 	. W .
+	call sub_f157		;ef54	cd 57 f1 	. W .
 	ld a,c			;ef57	79 	y
 	ld (lf364h),a		;ef58	32 64 f3 	2 d .
 	ld a,e			;ef5b	7b 	{
 	ld (lf365h),a		;ef5c	32 65 f3 	2 e .
 	pop hl			;ef5f	e1 	.
 	dec (hl)			;ef60	35 	5
-	call sub_f115h		;ef61	cd 15 f1 	. . .
+	call sub_f115		;ef61	cd 15 f1 	. . .
 	ld a,(lf363h)		;ef64	3a 63 f3 	: c .
 	inc a			;ef67	3c 	<
 	ld (lf363h),a		;ef68	32 63 f3 	2 c .
@@ -1702,15 +1734,15 @@ lef4fh:
 lef76h:
 	ld hl,(lf362h)		;ef76	2a 62 f3 	* b .
 	push hl			;ef79	e5 	.
-	call sub_efaeh		;ef7a	cd ae ef 	. . .
+	call sub_efae		;ef7a	cd ae ef 	. . .
 	pop hl			;ef7d	e1 	.
 	ld (lf362h),hl		;ef7e	22 62 f3 	" b .
-	call sub_f2d6h		;ef81	cd d6 f2 	. . .
+	call sub_f2d6		;ef81	cd d6 f2 	. . .
 	jp leebch		;ef84	c3 bc ee 	. . .
 lef87h:
 	ld hl,(lf362h)		;ef87	2a 62 f3 	* b .
 	push hl			;ef8a	e5 	.
-	call sub_efaeh		;ef8b	cd ae ef 	. . .
+	call sub_efae		;ef8b	cd ae ef 	. . .
 lef8eh:
 	ld a,(lf362h)		;ef8e	3a 62 f3 	: b .
 	inc a			;ef91	3c 	<
@@ -1719,25 +1751,25 @@ lef8eh:
 	ld (lf362h),a		;ef97	32 62 f3 	2 b .
 	xor a			;ef9a	af 	.
 	ld (lf363h),a		;ef9b	32 63 f3 	2 c .
-	call sub_efaeh		;ef9e	cd ae ef 	. . .
+	call sub_efae		;ef9e	cd ae ef 	. . .
 	jp lef8eh		;efa1	c3 8e ef 	. . .
 lefa4h:
 	pop hl			;efa4	e1 	.
 	ld (lf362h),hl		;efa5	22 62 f3 	" b .
-	call sub_f2d6h		;efa8	cd d6 f2 	. . .
+	call sub_f2d6		;efa8	cd d6 f2 	. . .
 	jp leebch		;efab	c3 bc ee 	. . .
-sub_efaeh:
+sub_efae:
 	ld a,020h		;efae	3e 20 	>
 	ld (lf364h),a		;efb0	32 64 f3 	2 d .
 	ld a,00eh		;efb3	3e 0e 	> .
 	ld (lf365h),a		;efb5	32 65 f3 	2 e .
-	call sub_f115h		;efb8	cd 15 f1 	. . .
+	call sub_f115		;efb8	cd 15 f1 	. . .
 	ld a,(lf363h)		;efbb	3a 63 f3 	: c .
 	inc a			;efbe	3c 	<
 	cp 050h		;efbf	fe 50 	. P
 	ret z			;efc1	c8 	.
 	ld (lf363h),a		;efc2	32 63 f3 	2 c .
-	jr sub_efaeh		;efc5	18 e7 	. .
+	jr sub_efae		;efc5	18 e7 	. .
 lefc7h:
 	ld a,080h		;efc7	3e 80 	> .
 	ld (lf36ch+1),a		;efc9	32 6d f3 	2 m .
@@ -1795,7 +1827,7 @@ lf01eh:
 	cp 019h		;f02f	fe 19 	. .
 	jp nc,lf292h		;f031	d2 92 f2 	. . .
 	push bc			;f034	c5 	.
-	call sub_f2d6h		;f035	cd d6 f2 	. . .
+	call sub_f2d6		;f035	cd d6 f2 	. . .
 	pop bc			;f038	c1 	.
 	ld a,c			;f039	79 	y
 	ld (lf362h),a		;f03a	32 62 f3 	2 b .
@@ -1808,7 +1840,7 @@ lf040h:
 	ld a,c			;f046	79 	y
 	jp c,lf292h		;f047	da 92 f2 	. . .
 	push bc			;f04a	c5 	.
-	call sub_f2d6h		;f04b	cd d6 f2 	. . .
+	call sub_f2d6		;f04b	cd d6 f2 	. . .
 	pop bc			;f04e	c1 	.
 	ld a,c			;f04f	79 	y
 	ld (lf363h),a		;f050	32 63 f3 	2 c .
@@ -1827,7 +1859,7 @@ lf05eh:
 	or c			;f066	b1 	.
 	ld c,a			;f067	4f 	O
 	push bc			;f068	c5 	.
-	call sub_f157h		;f069	cd 57 f1 	. W .
+	call sub_f157		;f069	cd 57 f1 	. W .
 	ld a,c			;f06c	79 	y
 	bit 7,a		;f06d	cb 7f 	. 
 	pop bc			;f06f	c1 	.
@@ -1857,16 +1889,16 @@ lf093h:
 	ld c,a			;f094	4f 	O
 	ld (lf36ch),a		;f095	32 6c f3 	2 l .
 	push bc			;f098	c5 	.
-	call sub_f157h		;f099	cd 57 f1 	. W .
+	call sub_f157		;f099	cd 57 f1 	. W .
 	pop bc			;f09c	c1 	.
 	ld a,e			;f09d	7b 	{
 	and 0f1h		;f09e	e6 f1 	. .
 	or c			;f0a0	b1 	.
 	ld (lf365h),a		;f0a1	32 65 f3 	2 e .
-	call sub_f115h		;f0a4	cd 15 f1 	. . .
+	call sub_f115		;f0a4	cd 15 f1 	. . .
 	jp leebch		;f0a7	c3 bc ee 	. . .
-sub_f0aah:
-	call sub_f157h		;f0aa	cd 57 f1 	. W .
+sub_f0aa:
+	call sub_f157		;f0aa	cd 57 f1 	. W .
 	ld a,c			;f0ad	79 	y
 	and 07fh		;f0ae	e6 7f 	. 
 	jr z,lf0b8h		;f0b0	28 06 	( .
@@ -1889,7 +1921,7 @@ lf0b8h:
 	ld (lf364h),a		;f0c5	32 64 f3 	2 d .
 	ret			;f0c8	c9 	.
 lf0c9h:
-	call sub_f0aah		;f0c9	cd aa f0 	. . .
+	call sub_f0aa		;f0c9	cd aa f0 	. . .
 	ld a,e			;f0cc	7b 	{
 	or 080h		;f0cd	f6 80 	. .
 lf0cfh:
@@ -1897,10 +1929,10 @@ lf0cfh:
 	xor a			;f0d2	af 	.
 	ld (lf367h+1),a		;f0d3	32 68 f3 	2 h .
 	ld (lf367h+2),a		;f0d6	32 69 f3 	2 i .
-	call sub_f115h		;f0d9	cd 15 f1 	. . .
+	call sub_f115		;f0d9	cd 15 f1 	. . .
 	jp lf241h		;f0dc	c3 41 f2 	. A .
 lf0dfh:
-	call sub_f0aah		;f0df	cd aa f0 	. . .
+	call sub_f0aa		;f0df	cd aa f0 	. . .
 	ld a,e			;f0e2	7b 	{
 	and 07fh		;f0e3	e6 7f 	. 
 	jr lf0cfh		;f0e5	18 e8 	. .
@@ -1925,7 +1957,7 @@ lf103h:
 	jp nz,leebch		;f10d	c2 bc ee 	. . .
 	or 001h		;f110	f6 01 	. .
 	jp lf0f6h		;f112	c3 f6 f0 	. . .
-sub_f115h:
+sub_f115:
 	ld hl,lf362h		;f115	21 62 f3 	! b .
 	ld a,(hl)			;f118	7e 	~
 	out (000h),a		;f119	d3 00 	. .
@@ -1947,9 +1979,9 @@ lf126h:
 	ld hl,RAM_FFFF		;f12e	21 ff ff 	! . .
 	set 5,(hl)		;f131	cb ee 	. .
 	ld a,006h		;f133	3e 06 	> .
-	out (060h),a		;f135	d3 60 	. `
+	out (PORT_LUCY_REG),a		;f135	d3 60 	. `
 lf137h:
-	in a,(070h)		;f137	db 70 	. p
+	in a,(PORT_LUCY_DATA)		;f137	db 70 	. p
 	bit 0,a		;f139	cb 47 	. G
 	jr z,lf137h		;f13b	28 fa 	( .
 	di			;f13d	f3 	.
@@ -1971,7 +2003,7 @@ lf137h:
 	out (PORT_SYS_CTRL),a		;f153	d3 20 	.
 	ei			;f155	fb 	.
 	ret			;f156	c9 	.
-sub_f157h:
+sub_f157:
 	ld hl,lf362h		;f157	21 62 f3 	! b .
 	ld a,(hl)			;f15a	7e 	~
 	out (000h),a		;f15b	d3 00 	. .
@@ -1989,9 +2021,9 @@ lf168h:
 	ld hl,RAM_FFFF		;f16c	21 ff ff 	! . .
 	set 5,(hl)		;f16f	cb ee 	. .
 	ld a,006h		;f171	3e 06 	> .
-	out (060h),a		;f173	d3 60 	. `
+	out (PORT_LUCY_REG),a		;f173	d3 60 	. `
 lf175h:
-	in a,(070h)		;f175	db 70 	. p
+	in a,(PORT_LUCY_DATA)		;f175	db 70 	. p
 	bit 0,a		;f177	cb 47 	. G
 	jr z,lf175h		;f179	28 fa 	( .
 	di			;f17b	f3 	.
@@ -2013,7 +2045,7 @@ lf175h:
 	out (PORT_SYS_CTRL),a		;f191	d3 20 	.
 	ei			;f193	fb 	.
 	ret			;f194	c9 	.
-sub_f195h:
+sub_f195:
 	ld (lf466h),sp		;f195	ed 73 66 f4 	. s f .
 	ld sp,lf465h		;f199	31 65 f4 	1 e .
 	push hl			;f19c	e5 	.
@@ -2115,17 +2147,17 @@ lf23ch:
 	ld c,(hl)			;f23c	4e 	N
 lf23dh:
 	ld a,c			;f23d	79 	y
-	call sub_f24eh		;f23e	cd 4e f2 	. N .
+	call sub_f24e		;f23e	cd 4e f2 	. N .
 lf241h:
-	call sub_f2fdh		;f241	cd fd f2 	. . .
+	call sub_f2fd		;f241	cd fd f2 	. . .
 lf244h:
-	call sub_f2d6h		;f244	cd d6 f2 	. . .
+	call sub_f2d6		;f244	cd d6 f2 	. . .
 	xor a			;f247	af 	.
 	ld (lf36fh),a		;f248	32 6f f3 	2 o .
 	jp lf292h		;f24b	c3 92 f2 	. . .
-sub_f24eh:
+sub_f24e:
 	ld (lf364h),a		;f24e	32 64 f3 	2 d .
-	call sub_f157h		;f251	cd 57 f1 	. W .
+	call sub_f157		;f251	cd 57 f1 	. W .
 	ld a,c			;f254	79 	y
 	and 07fh		;f255	e6 7f 	. 
 	jr z,lf276h		;f257	28 1d 	( .
@@ -2145,7 +2177,7 @@ lf26ah:
 	ld a,(lf36ch)		;f26b	3a 6c f3 	: l .
 	or c			;f26e	b1 	.
 	ld (lf365h),a		;f26f	32 65 f3 	2 e .
-	call sub_f115h		;f272	cd 15 f1 	. . .
+	call sub_f115		;f272	cd 15 f1 	. . .
 	ret			;f275	c9 	.
 lf276h:
 	xor a			;f276	af 	.
@@ -2154,12 +2186,12 @@ lf279h:
 	and 070h		;f279	e6 70 	. p
 	jr lf265h		;f27b	18 e8 	. .
 lf27dh:
-	call sub_f2d6h		;f27d	cd d6 f2 	. . .
-	call sub_f29ah		;f280	cd 9a f2 	. . .
+	call sub_f2d6		;f27d	cd d6 f2 	. . .
+	call sub_f29a		;f280	cd 9a f2 	. . .
 	jp lf244h		;f283	c3 44 f2 	. D .
 lf286h:
-	call sub_f2d6h		;f286	cd d6 f2 	. . .
-	call sub_f2d1h		;f289	cd d1 f2 	. . .
+	call sub_f2d6		;f286	cd d6 f2 	. . .
+	call sub_f2d1		;f289	cd d1 f2 	. . .
 	jp lf244h		;f28c	c3 44 f2 	. D .
 lf28fh:
 	ld (lf367h+1),a		;f28f	32 68 f3 	2 h .
@@ -2169,7 +2201,7 @@ lf292h:
 	pop hl			;f294	e1 	.
 	ld sp,(lf466h)		;f295	ed 7b 66 f4 	. { f .
 	ret			;f299	c9 	.
-sub_f29ah:
+sub_f29a:
 	ld a,(lf362h)		;f29a	3a 62 f3 	: b .
 	cp 018h		;f29d	fe 18 	. .
 	jp z,lf31ah		;f29f	ca 1a f3 	. . .
@@ -2177,10 +2209,10 @@ sub_f29ah:
 	inc (hl)			;f2a5	34 	4
 	ret			;f2a6	c9 	.
 lf2a7h:
-	call sub_f2d6h		;f2a7	cd d6 f2 	. . .
-	call sub_f2b0h		;f2aa	cd b0 f2 	. . .
+	call sub_f2d6		;f2a7	cd d6 f2 	. . .
+	call sub_f2b0		;f2aa	cd b0 f2 	. . .
 	jp lf244h		;f2ad	c3 44 f2 	. D .
-sub_f2b0h:
+sub_f2b0:
 	ld a,(lf363h)		;f2b0	3a 63 f3 	: c .
 	or a			;f2b3	b7 	.
 	jr z,lf2bbh		;f2b4	28 05 	( .
@@ -2201,12 +2233,12 @@ lf2c9h:
 lf2cdh:
 	ld a,018h		;f2cd	3e 18 	> .
 	jr lf2c9h		;f2cf	18 f8 	. .
-sub_f2d1h:
+sub_f2d1:
 	xor a			;f2d1	af 	.
 	ld (lf363h),a		;f2d2	32 63 f3 	2 c .
 	ret			;f2d5	c9 	.
-sub_f2d6h:
-	call sub_f157h		;f2d6	cd 57 f1 	. W .
+sub_f2d6:
+	call sub_f157		;f2d6	cd 57 f1 	. W .
 	ld a,c			;f2d9	79 	y
 	ld (lf364h),a		;f2da	32 64 f3 	2 d .
 	and 07fh		;f2dd	e6 7f 	. 
@@ -2225,12 +2257,12 @@ lf2eah:
 	or c			;f2f1	b1 	.
 lf2f2h:
 	ld (lf365h),a		;f2f2	32 65 f3 	2 e .
-	call sub_f115h		;f2f5	cd 15 f1 	. . .
+	call sub_f115		;f2f5	cd 15 f1 	. . .
 	ret			;f2f8	c9 	.
 lf2f9h:
 	xor 0c0h		;f2f9	ee c0 	. .
 	jr lf2f2h		;f2fb	18 f5 	. .
-sub_f2fdh:
+sub_f2fd:
 	ld a,(lf367h)		;f2fd	3a 67 f3 	: g .
 	rrca			;f300	0f 	.
 lf301h:
@@ -2246,8 +2278,8 @@ lf30fh:
 	cp 04fh		;f30f	fe 4f 	. O
 	jr nz,lf30ah		;f311	20 f7 	  .
 lf313h:
-	call sub_f2d1h		;f313	cd d1 f2 	. . .
-	call sub_f29ah		;f316	cd 9a f2 	. . .
+	call sub_f2d1		;f313	cd d1 f2 	. . .
+	call sub_f29a		;f316	cd 9a f2 	. . .
 	ret			;f319	c9 	.
 lf31ah:
 	ld a,(lf363h)		;f31a	3a 63 f3 	: c .
@@ -2259,7 +2291,7 @@ lf31ah:
 	ld (lf364h),a		;f327	32 64 f3 	2 d .
 	ld a,(lf36ch)		;f32a	3a 6c f3 	: l .
 	ld (lf365h),a		;f32d	32 65 f3 	2 e .
-	call sub_f353h		;f330	cd 53 f3 	. S .
+	call sub_f353		;f330	cd 53 f3 	. S .
 	ld a,018h		;f333	3e 18 	> .
 	ld (lf362h),a		;f335	32 62 f3 	2 b .
 	ld a,(lf366h)		;f338	3a 66 f3 	: f .
@@ -2277,13 +2309,13 @@ lf34ah:
 	ld (lf366h),a		;f34b	32 66 f3 	2 f .
 	out (PORT_SCROLL),a		;f34e	d3 03 	. .
 	jp lf345h		;f350	c3 45 f3 	. E .
-sub_f353h:
-	call sub_f115h		;f353	cd 15 f1 	. . .
+sub_f353:
+	call sub_f115		;f353	cd 15 f1 	. . .
 	ld hl,lf363h		;f356	21 63 f3 	! c .
 	inc (hl)			;f359	34 	4
 	ld a,(lf374h)		;f35a	3a 74 f3 	: t .
 	cp (hl)			;f35d	be 	.
-	jr nz,sub_f353h		;f35e	20 f3 	  .
+	jr nz,sub_f353		;f35e	20 f3 	  .
 	ret			;f360	c9 	.
 lf361h:
 	ld h,d			;f361	62 	b
@@ -2463,112 +2495,19 @@ lf38ah:
 	nop			;f403	00 	.
 lf404h:
 	nop			;f404	00 	.
-	nop			;f405	00 	.
-	nop			;f406	00 	.
-	nop			;f407	00 	.
-	nop			;f408	00 	.
-	nop			;f409	00 	.
-	nop			;f40a	00 	.
-	nop			;f40b	00 	.
-	nop			;f40c	00 	.
-	nop			;f40d	00 	.
-	nop			;f40e	00 	.
-	nop			;f40f	00 	.
-	nop			;f410	00 	.
-	nop			;f411	00 	.
-	nop			;f412	00 	.
-	nop			;f413	00 	.
-	nop			;f414	00 	.
-	nop			;f415	00 	.
-	nop			;f416	00 	.
-	nop			;f417	00 	.
-	nop			;f418	00 	.
-	nop			;f419	00 	.
-	nop			;f41a	00 	.
-	nop			;f41b	00 	.
-	nop			;f41c	00 	.
-	nop			;f41d	00 	.
-	nop			;f41e	00 	.
-	nop			;f41f	00 	.
-	nop			;f420	00 	.
-	nop			;f421	00 	.
-	nop			;f422	00 	.
-	nop			;f423	00 	.
-	nop			;f424	00 	.
-	nop			;f425	00 	.
-	nop			;f426	00 	.
-	nop			;f427	00 	.
-	nop			;f428	00 	.
-	nop			;f429	00 	.
-	nop			;f42a	00 	.
-	nop			;f42b	00 	.
-	nop			;f42c	00 	.
-	nop			;f42d	00 	.
-	nop			;f42e	00 	.
-	nop			;f42f	00 	.
-	nop			;f430	00 	.
-	nop			;f431	00 	.
-	nop			;f432	00 	.
-	nop			;f433	00 	.
-	nop			;f434	00 	.
-	nop			;f435	00 	.
-	nop			;f436	00 	.
-	nop			;f437	00 	.
-	nop			;f438	00 	.
-	nop			;f439	00 	.
-	nop			;f43a	00 	.
-	nop			;f43b	00 	.
-	nop			;f43c	00 	.
-	nop			;f43d	00 	.
-	nop			;f43e	00 	.
-	nop			;f43f	00 	.
-	nop			;f440	00 	.
-	nop			;f441	00 	.
-	nop			;f442	00 	.
-	nop			;f443	00 	.
-	nop			;f444	00 	.
-	nop			;f445	00 	.
-	nop			;f446	00 	.
-	nop			;f447	00 	.
-	nop			;f448	00 	.
-	nop			;f449	00 	.
-	nop			;f44a	00 	.
-	nop			;f44b	00 	.
-	nop			;f44c	00 	.
-	nop			;f44d	00 	.
-	nop			;f44e	00 	.
-	nop			;f44f	00 	.
-	nop			;f450	00 	.
-	nop			;f451	00 	.
-	nop			;f452	00 	.
-	nop			;f453	00 	.
-	nop			;f454	00 	.
-	nop			;f455	00 	.
-	nop			;f456	00 	.
-	nop			;f457	00 	.
-	nop			;f458	00 	.
-	nop			;f459	00 	.
-	nop			;f45a	00 	.
-	nop			;f45b	00 	.
-	nop			;f45c	00 	.
-	nop			;f45d	00 	.
-	nop			;f45e	00 	.
-	nop			;f45f	00 	.
-	nop			;f460	00 	.
-	nop			;f461	00 	.
-	nop			;f462	00 	.
-	nop			;f463	00 	.
-	nop			;f464	00 	.
+
+defs 96 ; Zero pad
+
 lf465h:
 	nop			;f465	00 	.
 lf466h:
 	nop			;f466	00 	.
 	nop			;f467	00 	.
 
-sub_f468h:
+sub_f468:
 	ld a,006h		;f468	3e 06 	> .
-	out (060h),a		;f46a	d3 60 	. `
-	in a,(070h)		;f46c	db 70 	. p
+	out (PORT_LUCY_REG),a		;f46a	d3 60 	. `
+	in a,(PORT_LUCY_DATA)		;f46c	db 70 	. p
 	bit 2,a		;f46e	cb 57 	. W
 	jp z,lf481h		;f470	ca 81 f4 	. . .
 	bit 3,a		;f473	cb 5f 	. _
@@ -2599,9 +2538,9 @@ lf495h:
 	and a			;f49a	a7 	.
 	jp nz,lf4a7h		;f49b	c2 a7 f4 	. . .
 lf49eh:
-	call sub_f468h		;f49e	cd 68 f4 	. h .
+	call sub_f468		;f49e	cd 68 f4 	. h .
 	jr z,lf49eh		;f4a1	28 fb 	( .
-	call sub_f4cfh		;f4a3	cd cf f4 	. . .
+	call sub_f4cf		;f4a3	cd cf f4 	. . .
 	ret			;f4a6	c9 	.
 lf4a7h:
 	ld hl,lfbebh		;f4a7	21 eb fb 	! . .
@@ -2627,9 +2566,9 @@ lf4b6h:
 	ld c,052h		;f4ca	0e 52 	. R
 	jp lf49eh		;f4cc	c3 9e f4 	. . .
 
-sub_f4cfh:
+sub_f4cf:
 	push hl			;f4cf	e5 	.
-	ld hl,0ffffh		;f4d0	21 ff ff 	! . .
+	ld hl,RAM_FFFF		;f4d0	21 ff ff 	! . .
 	res 0,(hl)		;f4d3	cb 86 	. .
 	ld a,(hl)			;f4d5	7e 	~
 	out (PORT_SYS_CTRL),a		;f4d6	d3 20 	.

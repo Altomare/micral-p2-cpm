@@ -51,3 +51,41 @@ After boot
 0xE41E - 0xE5FF contains the cold boot code, but might be overwritten by BDOS?
 I'm not sure as there is still a jump to 0xE41E in the function table.
 The only way to know is to check what WBOOT copies to memory
+
+## Hardware
+
+* Z80B CPU at 5 MHz
+* FD1797 Floppy controller
+* SAA5070 for I/O and more
+* KR3600 keyboard controller
+* SAA5120 + SAA5150 video chips (no datasheet)
+* SCN2661A UART
+* 64k DRAM
+* 4k SRAM for video
+
+## I/O ports
+
+Taken from the boot ROM analysis:
+```
+PORT_VIDEO_ROW:     equ	000h            ; SAA5120 row address
+PORT_VIDEO_CHAR:    equ	001h            ; SAA5120 character data (bit 6 = write strobe)
+PORT_VIDEO_ATTR:    equ	002h            ; SAA5120 attribute data
+PORT_SCROLL:        equ	003h            ; SAA5120 scroll register
+PORT_SCROLL_ALT:    equ	004h            ; SAA5120 scroll register (alternate)
+PORT_TIMER:         equ	007h            ; CTC timer reload
+PORT_FDC_CMD:       equ	010h            ; FD1797 command (W) / status (R)
+PORT_FDC_TRACK:     equ	011h            ; FD1797 track register
+PORT_FDC_SECTOR:    equ	012h            ; FD1797 sector register
+PORT_FDC_DATA:      equ	013h            ; FD1797 data register
+PORT_SYS_CTRL:      equ	020h            ; System control (LED/drive/bank)
+PORT_KBD_DATA:      equ	030h            ; KR3600 keyboard data (7-bit)
+PORT_UART_DATA:     equ	050h            ; 2661 UART data
+PORT_UART_STATUS:   equ	051h            ; 2661 UART status
+PORT_UART_MODE:     equ	052h            ; 2661 UART mode
+PORT_UART_CMD:      equ	053h            ; 2661 UART command
+PORT_LUCY_REG:      equ	060h            ; SAA5070 LUCY register select
+PORT_LUCY_DATA:     equ	070h            ; SAA5070 LUCY register data
+```
+
+I assume the timer is managed by the SAA5120+SAA5150 combo, but it's hard to say
+for sure without datasheets.
