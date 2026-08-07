@@ -89,3 +89,20 @@ PORT_LUCY_DATA:     equ	070h            ; SAA5070 LUCY register data
 
 I assume the timer is managed by the SAA5120+SAA5150 combo, but it's hard to say
 for sure without datasheets.
+
+## Disk contents
+
+The disk has a corrupted superblock, with a few bad entries:
+```
+[...]
+00003140: 0044 4454 2020 2020 2043 4810 7fff ffc8 cfff ce40 1100 0000 0000 0000 0000 0000  .DDT     CH........@............
+00003160: 0021 20a2 090e 27e7 e410 d3d3 1fff ffcf f31f f27f f21f f23f f21f f0ff f09f f140  .! ...'................?.......@
+00003180: 0008 4828 8243 89f9 f904 c101 040b fffe 0603 fe30 00b4 00a3 ffff ffff ffff ffff  ..H(.C.............0............
+000031a0: fffe 7060 1079 0044 9ea0 393c 5300 0000 072f 0000 0000 0000 0000 0000 0000 0000  ..p`.y.D..9<S..../..............
+000031c0: 0000 7888 b640 c45c 8808 1090 54cf ffff fe71 ffff ffff ffff ffff ffff ffff ffff  ..x..@.\....T....q..............
+000031e0: ffff e700 2834 8524 fcfc f9c9 e098 0000 0021 8bff ffff ffff ffff ffff ffff ffff  ....(4.$.........!..............
+00003200: 0050 4552 4945 5231 2042 4153 0000 0002 2f00 0000 0000 0000 0000 0000 0000 0000  .PERIER1 BAS..../...............
+[...]
+```
+
+I have yet to check unallocated sectors for unmapped files or remnants of system utils.
